@@ -4,3 +4,7 @@
 *csv_copy
 *nc
 *txt
+
+# specific directories
+altumPT_mapping/*
+aeris/*
