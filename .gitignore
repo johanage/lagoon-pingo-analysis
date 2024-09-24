@@ -1,4 +1,5 @@
 # ignore large csv, nc, etc. files
 *zip
 *csv
+*csv_copy
 *nc
