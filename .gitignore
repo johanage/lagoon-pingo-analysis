@@ -1,0 +1,3 @@
+# ignore large csv, nc, etc. files
+*csv
+*nc
