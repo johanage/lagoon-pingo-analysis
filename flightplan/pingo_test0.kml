@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom">
+<Document>
+	<name>Untitled</name>
+	<gx:CascadingStyle kml:id="__managed_style_20D65EBBFA32B4B8A625">
+		<Style>
+			<IconStyle>
+				<scale>1.2</scale>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>6</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+				<displayMode>hide</displayMode>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<gx:CascadingStyle kml:id="__managed_style_177CACEB4F32B4B8A625">
+		<Style>
+			<IconStyle>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>4</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+				<displayMode>hide</displayMode>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<StyleMap id="__managed_style_01CB72EC6332B4B8A625">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#__managed_style_177CACEB4F32B4B8A625</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#__managed_style_20D65EBBFA32B4B8A625</styleUrl>
+		</Pair>
+	</StyleMap>
+	<Placemark id="0FC176345A32B4B8A625">
+		<name>Pingo0_test</name>
+		<LookAt>
+			<longitude>15.76198451537584</longitude>
+			<latitude>78.23863469921905</latitude>
+			<altitude>19.3311446022941</altitude>
+			<heading>359.9999946624557</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00027301789542</gx:fovy>
+			<range>2968.110765398014</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_01CB72EC6332B4B8A625</styleUrl>
+		<LineString>
+			<coordinates>
+				15.74087518805918,78.24010881626415,0 15.75047950117855,78.24191548012253,0 15.75428131468891,78.24125738460698,0 15.74640343663649,78.23961785050255,0 15.74999715782063,78.23903953464658,0 15.75714486086543,78.24057530331281,0 15.76160725002986,78.23978167682553,0 15.75434655127489,78.2381778062265,0 15.7592718317222,78.23748368250207,0 15.76493781028137,78.2392046242942,0 15.76280198991298,78.23942293732033,0 15.75832594497992,78.23816534945695,0 15.75334864516091,78.23907784055415,0 15.75745310846152,78.2399109779859,0 15.75375223037821,78.2406645302564,0 15.74937606261944,78.23969447626109,0 15.74521082583974,78.24027282876354,0 15.75050908511629,78.24133724853918,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+</Document>
+</kml>

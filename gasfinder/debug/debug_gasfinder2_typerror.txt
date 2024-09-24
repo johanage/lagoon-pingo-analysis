@@ -1,0 +1,28 @@
+Traceback (most recent call last):
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/backend_bases.py", line 1179, in _on_timer
+    ret = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1407, in _step
+    still_going = super()._step(*args)
+                  ^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1101, in _step
+    self._draw_next_frame(framedata, self._blit)
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1120, in _draw_next_frame
+    self._draw_frame(framedata)
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1746, in _draw_frame
+    self._drawn_artists = self._func(framedata, *self._args)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/Projects/gasfinder/stream_log_gasfinder2.py", line 75, in animate
+    c_gas_timeframe.plot(ax=ax1)
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/plotting/_core.py", line 1030, in __call__
+    return plot_backend.plot(data, kind=kind, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/plotting/_matplotlib/__init__.py", line 71, in plot
+    plot_obj.generate()
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/plotting/_matplotlib/core.py", line 499, in generate
+    self._compute_plot_data()
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/plotting/_matplotlib/core.py", line 698, in _compute_plot_data
+    raise TypeError("no numeric data to plot")
+TypeError: no numeric data to plot
+Aborted (core dumped)
+

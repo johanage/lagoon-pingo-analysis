@@ -1,0 +1,43 @@
+ringnes/bin/python Projects/gasfinder/stream_log_gasfinder2.py 
+Traceback (most recent call last):
+  File "parsers.pyx", line 1161, in pandas._libs.parsers.TextReader._convert_tokens
+TypeError: Cannot cast array data from dtype('O') to dtype('float64') according to the rule 'safe'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/backend_bases.py", line 1179, in _on_timer
+    ret = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1407, in _step
+    still_going = super()._step(*args)
+                  ^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1101, in _step
+    self._draw_next_frame(framedata, self._blit)
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1120, in _draw_next_frame
+    self._draw_frame(framedata)
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/matplotlib/animation.py", line 1746, in _draw_frame
+    self._drawn_artists = self._func(framedata, *self._args)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/Projects/gasfinder/stream_log_gasfinder2.py", line 81, in animate
+    log = pd.read_csv(
+          ^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/io/parsers/readers.py", line 1026, in read_csv
+    return _read(filepath_or_buffer, kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/io/parsers/readers.py", line 626, in _read
+    return parser.read(nrows)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/io/parsers/readers.py", line 1923, in read
+    ) = self._engine.read(  # type: ignore[attr-defined]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johanfag/ringnes/lib/python3.12/site-packages/pandas/io/parsers/c_parser_wrapper.py", line 234, in read
+    chunks = self._reader.read_low_memory(nrows)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "parsers.pyx", line 838, in pandas._libs.parsers.TextReader.read_low_memory
+  File "parsers.pyx", line 921, in pandas._libs.parsers.TextReader._read_rows
+  File "parsers.pyx", line 1066, in pandas._libs.parsers.TextReader._convert_column_data
+  File "parsers.pyx", line 1167, in pandas._libs.parsers.TextReader._convert_tokens
+ValueError: could not convert string to float: ' '
+Aborted (core dumped)
+

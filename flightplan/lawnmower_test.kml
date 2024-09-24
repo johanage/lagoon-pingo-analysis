@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom">
+<Document>
+	<name>lawnmower_test</name>
+	<gx:CascadingStyle kml:id="__managed_style_2ED8B992D032B4DC2909">
+		<Style>
+			<IconStyle>
+				<scale>1.2</scale>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>1.5</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+				<displayMode>hide</displayMode>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<gx:CascadingStyle kml:id="__managed_style_16997A1AA732B4DC2909">
+		<Style>
+			<IconStyle>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+				<displayMode>hide</displayMode>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<StyleMap id="__managed_style_003F45B79032B4DC2909">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#__managed_style_16997A1AA732B4DC2909</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#__managed_style_2ED8B992D032B4DC2909</styleUrl>
+		</Pair>
+	</StyleMap>
+	<Placemark id="08DD3A9AB432B4DB74D0">
+		<name>lawnmower path</name>
+		<LookAt>
+			<longitude>15.75301472986569</longitude>
+			<latitude>78.23984470987918</latitude>
+			<altitude>50</altitude>
+			<heading>359.9934791243429</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00027302000001</gx:fovy>
+			<range>1250.649262183142</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_003F45B79032B4DC2909</styleUrl>
+		<LineString>
+			<coordinates>
+				15.74208799587971,78.2406562129204,0 15.74624552582465,78.24143576910303,0 15.74742920518488,78.24122155249434,0 15.74404325773802,78.24049269326008,0 15.7448990633892,78.24037313310446,0 15.74818624146904,78.24104081122972,0 15.74947386140993,78.24079496297631,0 15.74642133352415,78.24016687582841,0 15.74783172142482,78.23997184667145,0 15.75026376516683,78.24067737998706,0 15.75198181539877,78.24044633946987,0 15.74929235820037,78.2396901491787,0 15.75115338861292,78.23946794615351,0 15.7535177833726,78.24024151192032,0 15.75489565387496,78.24006883510428,0 15.75258960226507,78.23925121588948,0 15.75391968784119,78.23908826965013,0 15.75616836827856,78.23983666355626,0 15.75741445778902,78.23969082221123,0 15.75511706731642,78.23894181967232,0 15.75649955888832,78.2387632019782,0 15.75834018136024,78.23955588355361,0 15.75931766719022,78.23945346004335,0 15.75758869332864,78.23866055842282,0 15.75894118330123,78.23849336397596,0 15.7605581305767,78.23934578339937,0 15.76180067428869,78.23921101109579,0 15.76031544057101,78.23835947920908,0 
+			</coordinates>
+		</LineString>
+	</Placemark>
+</Document>
+</kml>
