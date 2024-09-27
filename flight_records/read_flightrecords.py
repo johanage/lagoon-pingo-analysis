@@ -4,11 +4,12 @@ import os
 import numpy as np
 from matplotlib import pyplot as plt
 
-PATH = "/home/johanfag/Projects/flight_records"
+PATH = "/home/johanfag/Projects/lagoon-pingo-analysis/flight_records"
 
 # make a list of csv filenames
-fns = [x for x in os.listdir() if "csv" in x]
-
+fns = [x for x in os.listdir(PATH) if "csv" in x]
+# sort the files according to date
+fns.sort()
 # keys to save
 keys_to_save = [
   'CUSTOM.date [local]', 'CUSTOM.updateTime [local]', 'OSD.flyTime [s]', # time variables
@@ -22,7 +23,6 @@ keys_to_save = [
 ds_flightrecords = xr.Dataset()
 for i, x in enumerate(fns):
   # the filename from DJI is header_date_number-device.csv
-  #ds_flightrecords[ x.split("_")[1] ] = xr.Dataset.from_dataframe( # idea here was to use the date as a master key on top of the multidict hierarchy
   df_temp =  pd.read_csv(
     filepath_or_buffer = os.path.join(PATH, x),
     sep                = ";",
@@ -33,17 +33,18 @@ for i, x in enumerate(fns):
     #dtype              = float,
     decimal            = ",",
   )#[keys_to_save]
-  datetime = pd.to_datetime([
-    "%s %s"%( x,y.replace(",",".") ) for x,y in zip(
-      df_temp["CUSTOM.date [local]"].to_numpy(), 
-      df_temp["CUSTOM.updateTime [local]"].to_numpy()
-    )
-  ])
-  df_temp["datetime"] = datetime
+  df_temp["datetime"] = pd.to_datetime(
+    [
+      "%s %s"%( x,y.replace(",",".").replace("p.m.", "pm").replace("a.m.", "am")) for x,y in zip(
+        df_temp["CUSTOM.date [local]"].astype(str).to_numpy(), 
+        df_temp["CUSTOM.updateTime [local]"].astype(str).to_numpy()
+      )
+    ],
+    dayfirst = True,
+    #format   = "%d.%m.%Y %I:%M:S.%f %p",
+  )
 
   ds_temp = xr.Dataset.from_dataframe(df_temp.set_index(np.arange(df_temp.shape[0])) )
-  # TODO: fix the datetime
-   
   
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
@@ -57,10 +58,15 @@ for i, x in enumerate(fns):
       }], np.nan)
       ds_flightrecords = xr.concat([ds_flightrecords, dsnans], dim="index")
     else:
-      dsnans = xr.full_like(ds_flightrecords[{
-        "flight" : i-1, 
-        "index"  : slice(shape_new, shape_old)
-      }], np.nan)
+      if len(ds_flightrecords.sizes) == 2:
+        dsnans = xr.full_like(ds_flightrecords[{
+          "flight" : i-1, 
+          "index"  : slice(shape_new, shape_old)
+        }], np.nan)
+      else:
+        dsnans = xr.full_like(ds_flightrecords[{
+          "index"  : slice(shape_new, shape_old)
+        }], np.nan)
       ds_temp = xr.concat([ds_temp, dsnans], dim="index")
   
   if ds_flightrecords.sizes == {}:
@@ -75,5 +81,9 @@ ax.plot(
   ds_flightrecords.isel(flight=0)["OSD.height [m]"]
 )
 fig.show()
+
+# rename illegal variable names, e.g. not allowed to use /
+ds_flightrecords = ds_flightrecords.rename_vars({key : key.replace("/", "_") for key in ds_flightrecords.keys() if "/" in key})
+
+# save to netcdf
 ds_flightrecords.to_netcdf(os.path.join(PATH, "svalbard_flightrecords.nc") )
-breakpoint()

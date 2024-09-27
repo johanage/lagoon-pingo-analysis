@@ -15,7 +15,12 @@ colnames = ["Time", "S", "S2", "D", "DV", "U", "V", "W", "T", "PI", "R0", "P", "
 ds_all = xr.Dataset()
 
 # make a list of csv filenames
-fns = [x for x in os.listdir() if ".txt" in x]
+fns = [x for x in os.listdir(path2files) if ".txt" in x]
+
+# sort the filenames after date
+fns.sort()
+
+# some of the files had an erroneous structure
 fns_badstructure = [
   "File_24-08-30-16-59-18.txt", 
   "File_24-08-30-17-00-00.txt",
@@ -70,13 +75,11 @@ for i,fn in enumerate([x for x in fns if x not in fns_badstructure]):
         dsnans = xr.full_like(ds_all[{
           "index"  : slice(shape_new, shape_old)
         }], np.nan)
-      breakpoint()
       ds_temp = xr.concat([ds_temp, dsnans], dim="index")
     
     ds_all = xr.concat([ ds_all, ds_temp], dim="flight")
 
   if ds_all.sizes == {}:
     ds_all = ds_temp.copy()
-
 
 ds_all.to_netcdf(os.path.join(path2files, "svalbard_trisonica_all_flights.nc"))
