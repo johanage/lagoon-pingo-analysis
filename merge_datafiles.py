@@ -1,8 +1,7 @@
 import xarray as xr
 import os
 from matplotlib import pyplot as plt
-import pandas as pd
-
+import pandas as pd, numpy as np
 # define the root and relevant local directories
 ROOT = "/home/johanfag/"
 local = "Projects/lagoon-pingo-analysis"
@@ -32,20 +31,8 @@ ds_trisonica = ds_trisonica.rename({
   "index"  : "index_tris"
 })
 # add time as a coordinate - this is not universal
-ds_trisonica = ds_trisonica.assign_coords({"time_tris" : (("flight_tris", "index_tris"), ds_trisonica["Time"].values)})
+#ds_trisonica = ds_trisonica.assign_coords({"time_tris" : (("flight_tris", "index_tris"), ds_trisonica["Time"].values)})
 
-# TODO add time from start (tfs) as global time coordinate
-# Computing the samping frequency
-# TODO difference between consecutive timesteps becomes 0 for some reason even though ns precision and the diffrence is ~0.05s
-srs_trisonica = ds_trisonica["Time"][{"index_tris" : ds_trisonica.index_tris[1:]}] - ds_trisonica["Time"][{"index_tris" : ds_trisonica.index_tris[:-1]}]
-sr_trisonica = srs_trisonica.median()
-time_tris_equidist = xr.date_range(
-  start   = ds_trisonica.isel(flight_tris=0, index_tris=0)["Time"].values, 
-  periods = ds_trisonica.sizes["index_tris"],
-  freq    = "0.05s",#sr_trisonica,
-)
-ds_trisonica = ds_trisonica.expand_dims({"tfs" : time_tris_equidist - time_tris_equidist[0]})  
-breakpoint()
 
 # open gasfinder dataset
 fn_gasfinder = "gasfinder/svalbard_gasfinder_all_flights.nc"
@@ -67,9 +54,10 @@ ds_merged = xr.merge([
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
 
 # plot the time stamps as a sanity check
-fig, axs = plt.subplots(2,4)
+fig, axs = plt.subplots(3,4)
 [axs[0,i].set_title(t) for i,t in enumerate(["Flight records", "Aeris", "Trisonica", "Gasfinder"]) ]
-[axs[1,i].set_title(t) for i,t in enumerate(["$\Delta t [ns]$"]*4) ]
+[axs[1,i].set_title(t) for i,t in enumerate(["TFS"]*4) ]
+[axs[2,i].set_title(t) for i,t in enumerate(["$\Delta t [ns]$"]*4) ]
 
 # iterate through all flights and do
 #  - compute dt
@@ -83,7 +71,7 @@ for i, (ds, timekey, fkey, ikey) in enumerate(zip(
   ["index_frec", "index_aeris", "index_tris", "index_gasf"],
 )):
   # check the logging freq of the drone
-  ds["dt"] = xr.zeros_like(ds[timekey].astype(float))
+  ds["dt"] = xr.full_like(ds[timekey].astype(float), np.nan)
   for j in range(ds.sizes[fkey]):
     # store time stamp in temp variable
     time = ds.isel({fkey : j})[timekey]
@@ -94,7 +82,7 @@ for i, (ds, timekey, fkey, ikey) in enumerate(zip(
     # store the time step length in each dataset
     ds["dt"].loc[{fkey:j, ikey : masknan.cumsum()[masknan][:-1]-1}] = dt
     
-    # hardcoded correction to the jump happinenin between 12:59:59 and 13:00:00 due to am/pm format
+    # hardcoded correction to the jump between 12:59:59 and 13:00:00 due to am/pm format
     # condition for correction is if dt < 0, mask below masks negative time steps
     mask_jump = ds["dt"].isel({fkey : j}) < 0
     # find index at which the jump happens
@@ -108,12 +96,32 @@ for i, (ds, timekey, fkey, ikey) in enumerate(zip(
     # plot the time vs. index
     axs[0,i].plot(ds[timekey].isel({fkey : j}))
     # plot hist over detla t
-    axs[1,i].hist(ds["dt"].loc[{fkey:j, ikey : masknan.cumsum()[masknan][:-1]-1}])
+    axs[2,i].hist(ds["dt"].loc[{fkey:j, ikey : masknan.cumsum()[masknan][:-1]-1}])
     # print flight duration in minutes
     d_max_min = time[masknan].max().astype(float).values - time[masknan].min().astype(float).values
     print("Flight ", j, "Timekey : ", timekey, ", max - min", d_max_min*1e-9/60)
-
-breakpoint()
+  
+  # ---------- Establish equidistant global coordinates ------------
+  # -> based on the sampling rate of the sensors
+  # -> global time coordinate is time from start (tfs)
+  # -> facilitate interpolation between datasets
+  
+  # NOTE mean was just a quick choice - check if other statistics like median is better
+  sr = ds["dt"].median()#.mean()
+  # want sampling rate rounded to 2 decimals in seconds (not nanosec.)
+  sr = np.round(sr.astype(float)*1e-9, decimals=2)
+  ds.attrs["median_sampling_rate"] = sr.values
+  # equidist times
+  key_index  = [k for k in ds.dims if "index" in k][0]
+  time_equidist = xr.date_range(
+    start   = time.values[0], 
+    periods = ds.sizes[key_index],
+    freq    = "%.2fs"%sr,
+  )
+  tfs = time_equidist - time_equidist[0]
+  ds["tfs"] = (key_index, tfs)
+  axs[1,i].plot(ds["tfs"])
+fig.show()
 # ------------- Inspection before synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
 f, axes = plt.subplots(2,3)
@@ -124,12 +132,11 @@ f, axes = plt.subplots(2,3)
 ) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
 # plot common variables trisonica
 [axes[1, i].plot(
-  ds_trisonica.isel(flight_tris=0)["Time"],# - ds_trisonica.isel(flight_tris=0)["Time"][0] + ds_flightrecords.isel(flight_frec=1)["datetime"][0], 
-  ds_trisonica.isel(flight_tris=0)[key],#["W"], 
-) for i, key in enumerate(["PI", "R0", "S"]) ]
-f.legend()
+  ds_trisonica.isel(flight_tris=0)["Time"], 
+  ds_trisonica.isel(flight_tris=0)[key], 
+) for i,key in enumerate(["PI", "R0", "S"]) ]
+f.show()
 breakpoint()
-
 # ------------ Synchronozing trisonica to drone ---------------------------
 # Plan:
 # 1. Use robust peak detection to determine the response when the drone is armed. i
@@ -148,38 +155,70 @@ masknan_trisonica = ~ds_trisonica.isel(flight_tris=0)["S"].isnull().values
 out_spikedet = thresholding_algo(
   ds_trisonica.isel(flight_tris=0)["S"].values[masknan_trisonica],
   lag       = 2000,
-  threshold = 7, #TODO explain what this is
+  threshold = 7,   #TODO explain what this is
   influence = 0.5, #TODO same
 )
 # get spikes - as a mask
 spikes = out_spikedet["signals"].astype(bool)
 # get the time of the first spike
-time_first_spike_trisonica = ds_trisonica.isel(flight_tris=0)["Time"][masknan_trisonica][spikes][0]
-# compute the time difference of the first spike and the start time of the flight records
-offset_trisonica = ds_flightrecords.isel(flight_frec=1)["datetime"][0] - time_first_spike_trisonica
-# add offset to the trisonica data
-ds_trisonica["Time"].loc[{"flight_tris" : 0}] -= (-1)**(offset_trisonica > 0).values.astype(int)*offset_trisonica
+#time_first_spike_trisonica = ds_trisonica.isel(flight_tris=0)["Time"][masknan_trisonica][spikes][0]
+time_first_spike_trisonica = ds_trisonica.isel(flight_tris=0)["tfs"][masknan_trisonica][spikes][0]
+# 2. compute the time difference of the first spike and the start time of the flight records
+#offset_trisonica = ds_flightrecords.isel(flight_frec=1)["datetime"][0] - time_first_spike_trisonica
+offset_trisonica = ds_flightrecords.isel(flight_frec=1)["tfs"][0] - time_first_spike_trisonica
+
+# 3. Interpolate / resample and compute the correlation to get a better offset
+# Resample to global time domain (sampe freq but still offset)
+dsfr = ds_flightrecords.swap_dims({"index_frec" : "tfs"})
+Sest_drone = dsfr["WEATHER.windSpeed [m_s]"].isel(flight_frec=1).dropna(dim="tfs")
+Sresampled = ds_trisonica.swap_dims({"index_tris" : "tfs"})["S"].resample(tfs="%.2fs"%ds_flightrecords.attrs["median_sampling_rate"]).mean()
+# add rough offset from spike detection
+Sresampled["tfs"] = Sresampled["tfs"] + offset_trisonica
+# plot entire series
+Sresampled.isel(flight_tris=0).dropna(dim="tfs").plot(); Sest_drone.plot(); plt.show()
+# plot window of the trisonica series to match the window where the drone has logged
+S0resampled = Sresampled.isel(flight_tris=0)
+S0resampled_postime_nonan = S0resampled[S0resampled.tfs>=0].dropna(dim="tfs")
+rollS0wdim = S0resampled_postime_nonan.rolling(tfs=Sest_drone.sizes["tfs"]).construct("window_dim")
+rollSestwdim = Sest_drone.rolling(tfs=Sest_drone.sizes["tfs"]).construct("window_dim")
+xcorrS0wdim = xr.corr(rollS0wdim, rollSestwdim, dim="window_dim")
+# compute the index of where the the two time series are maximally correlated
+offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=xcorrS0wdim.argmax())
+#offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=abs(xcorrS0wdim).argmax())
+# add fine offset from maximum correlation
+S0resampled_postime_nonan["tfs"] = S0resampled_postime_nonan["tfs"] - offset_xcorrmax
+Sest_drone.plot(); S0resampled_postime_nonan.plot(); plt.show()
+#print("offset from max xcorr is %.1f s"%(offset_xcorrmax.values.astype(float)*1e-9 ))
+breakpoint()
 
 # ------------- Inspection after synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
 f, axes = plt.subplots(2,3)
+
+# adding the offsets to the datasets
+# plot all common variables to check if offset is plausible
+ds_flightrecords = ds_flightrecords.swap_dims({"index_frec" : "tfs"})
+ds_trisonica = ds_trisonica.swap_dims({"index_tris" : "tfs"})
+ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica + offset_xcorrmax
 # NOTE: flight 0 for the drone was with the AltumPT camera
 palette = ["#ff5733", "#33dbff", "#75ff33"]
 [axes[0,i].plot(
-  ds_flightrecords.isel(flight_frec=1)["datetime"],
+  ds_flightrecords.isel(flight_frec=1)["tfs"],
   ds_flightrecords.isel(flight_frec=1)[key],
   label = key,
   color = palette[i],
 ) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
 # plot common variables trisonica
 [axes[1, i].plot(
-  ds_trisonica.isel(flight_tris=0)["Time"],# - ds_trisonica.isel(flight_tris=0)["Time"][0] + ds_flightrecords.isel(flight_frec=1)["datetime"][0], 
-  ds_trisonica.isel(flight_tris=0)[key],#["W"], 
+  ds_trisonica.isel(flight_tris=0)["tfs"],
+  ds_trisonica.isel(flight_tris=0)[key], 
   label = key,
   color = palette[i],
 ) for i, key in enumerate(["PI", "R0", "S"]) ]
+masknan = ~ds_flightrecords["OSD.pitch"].isel(flight_frec=1).isnull()
+[ax.set_xlim(0,ds_flightrecords["tfs"][masknan][-1]) for ax in axes.flatten()]
 f.legend()
-
+f.show()
 breakpoint()
 
 # TODO resample the trisonica data to drone sampling freq
