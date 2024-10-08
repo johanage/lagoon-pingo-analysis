@@ -124,18 +124,18 @@ for i, (ds, timekey, fkey, ikey) in enumerate(zip(
 fig.show()
 # ------------- Inspection before synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
-f, axes = plt.subplots(2,3)
+fprev, axes_prev = plt.subplots(2,3)
 # NOTE: flight 0 for the drone was with the AltumPT camera
-[axes[0,i].plot(
+[axes_prev[0,i].plot(
   ds_flightrecords.isel(flight_frec=1)["datetime"], 
   ds_flightrecords.isel(flight_frec=1)[key], 
 ) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
 # plot common variables trisonica
-[axes[1, i].plot(
+[axes_prev[1, i].plot(
   ds_trisonica.isel(flight_tris=0)["Time"], 
   ds_trisonica.isel(flight_tris=0)[key], 
 ) for i,key in enumerate(["PI", "R0", "S"]) ]
-f.show()
+fprev.show()
 breakpoint()
 # ------------ Synchronozing trisonica to drone ---------------------------
 # Plan:
@@ -150,13 +150,14 @@ breakpoint()
 #  ALT1- simplest idea is to use the first point corresponding to a value over some set threshold
 #tris_thresh_mask = ds_trisonica.isel(flight_tris=0)["S"] > 7
 # ALT2 - robust peak detection: has to determine lag, threshold in terms of z-score and influence
+# NOTE initial offset computation by spike detection has to overlay the two timeseries sufficiently before the offset computed by correlation can be done
 from timeseries_tools import thresholding_algo
 masknan_trisonica = ~ds_trisonica.isel(flight_tris=0)["S"].isnull().values
 out_spikedet = thresholding_algo(
   ds_trisonica.isel(flight_tris=0)["S"].values[masknan_trisonica],
-  lag       = 2000,
-  threshold = 7,   #TODO explain what this is
-  influence = 0.5, #TODO same
+  lag       = 2000, # Right lag has to be chosen to detect the correct type of peak, low lag means smaller peaks detected
+  threshold = 7,    #TODO explain what this is
+  influence = 0.5,  #TODO same
 )
 # get spikes - as a mask
 spikes = out_spikedet["signals"].astype(bool)
@@ -176,17 +177,44 @@ Sresampled = ds_trisonica.swap_dims({"index_tris" : "tfs"})["S"].resample(tfs="%
 Sresampled["tfs"] = Sresampled["tfs"] + offset_trisonica
 # plot entire series
 Sresampled.isel(flight_tris=0).dropna(dim="tfs").plot(); Sest_drone.plot(); plt.show()
-# plot window of the trisonica series to match the window where the drone has logged
+
+# 4. Estimate and apply fine offset from correlation maximization (equiv. max of a periodic convoloution)
+# select flight
 S0resampled = Sresampled.isel(flight_tris=0)
+# use only positiv times and drop NaNs
 S0resampled_postime_nonan = S0resampled[S0resampled.tfs>=0].dropna(dim="tfs")
-rollS0wdim = S0resampled_postime_nonan.rolling(tfs=Sest_drone.sizes["tfs"]).construct("window_dim")
-rollSestwdim = Sest_drone.rolling(tfs=Sest_drone.sizes["tfs"]).construct("window_dim")
-xcorrS0wdim = xr.corr(rollS0wdim, rollSestwdim, dim="window_dim")
-# compute the index of where the the two time series are maximally correlated
-offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=xcorrS0wdim.argmax())
+# TODO make the part with rolling window + dot product more efficient
+# NOTE window size is unecessarily large given that the offset is not very large (~few min)
+# construct a rolling window of the same size as the trisonica time series
+rollSest = Sest_drone.rolling(tfs=S0resampled_postime_nonan.sizes["tfs"]).construct("window_dim")
+# construct a rolling window of the same size as the trisonica time series
+rollS0 = S0resampled_postime_nonan.rolling(
+  tfs    = Sest_drone.sizes["tfs"], 
+  center = True,
+  #min_periods = 100,
+).construct("window_dim")
+# compute correlation between the two datasets
+dotmaxS0 = rollS0.fillna(0).dot(Sest_drone)
+# ... and the index to the offset that corresponds to max correlation
+dotmaxS0_idx = dotmaxS0.argmax().values
+# offset as the time difference between last no-NaN time in first and dotmax time series
+offset_xcorrmax = (\
+  rollS0.isel(window_dim=0).dropna(dim="tfs").tfs[-1] \
+  - \
+  rollS0.isel(window_dim=dotmaxS0_idx).dropna(dim="tfs").tfs[-1] \
+)
+# TODO test other methods like periodic convolution which should peak at the shift were the two time series most overlap
+# TODO Might have to copy Sest_drone and make rename dim to window_dim to match the rolling window
+dotprod_Sest_S0rs = rollSest.fillna(0).dot(S0resampled_postime_nonan)
+dotmax_idx = dotprod_Sest_S0rs.argmax().values
+#xcorrS0wdim = xr.corr(rollS0wdim, Sest_drone, dim="window_dim")
+# compute the time where the the two time series are maximally correlated = fine offset
+offset_xcorrmax_incomplete_signal = rollSest.isel(window_dim=dotmax_idx).dropna(dim="tfs").tfs[0]
+#offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=xcorrS0wdim.argmax())
 #offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=abs(xcorrS0wdim).argmax())
 # add fine offset from maximum correlation
 S0resampled_postime_nonan["tfs"] = S0resampled_postime_nonan["tfs"] - offset_xcorrmax
+#S0resampled_postime_nonan["tfs"] = S0resampled_postime_nonan["tfs"] - offset_xcorrmax_incomplete_signal
 Sest_drone.plot(); S0resampled_postime_nonan.plot(); plt.show()
 #print("offset from max xcorr is %.1f s"%(offset_xcorrmax.values.astype(float)*1e-9 ))
 breakpoint()
@@ -194,12 +222,10 @@ breakpoint()
 # ------------- Inspection after synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
 f, axes = plt.subplots(2,3)
-
-# adding the offsets to the datasets
 # plot all common variables to check if offset is plausible
 ds_flightrecords = ds_flightrecords.swap_dims({"index_frec" : "tfs"})
 ds_trisonica = ds_trisonica.swap_dims({"index_tris" : "tfs"})
-ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica + offset_xcorrmax
+ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica - offset_xcorrmax
 # NOTE: flight 0 for the drone was with the AltumPT camera
 palette = ["#ff5733", "#33dbff", "#75ff33"]
 [axes[0,i].plot(
@@ -221,10 +247,6 @@ f.legend()
 f.show()
 breakpoint()
 
-# TODO resample the trisonica data to drone sampling freq
-# TODO compute the correlation between the two time series to determine the last offset
-# TODO check and control that the spike detection was successfull
-# NOTE initial offset computation by spike detection has to overlay the two timeseries sufficiently before the offset computed by correlation can be done
 
 
 # save merged dataset
