@@ -144,13 +144,17 @@ breakpoint()
 # 2. Determine trisonica roughly time stamp offset by comparison of the time at the spike detection (arguably left side of spike as this is the time when the drone starts its propellers and records/log).
 # 3. Resample / interpolate the data with the highest frequency (e.g. trisonica with 20Hz sr vs. 10Hz sr for the drone)
 # 4. Estimate and apply offset by maximising the correlation between the time series now that they have the same distance between "sampled" points.
+# 5. Do for as many variables as possible to check for consistent offset.
 # ---------------- Plan stop -----------------------------------------------------
 
+
+# ----------- Execution of plan ------------------------------------------------------------------
 # 1. Detect spikes, expect output as a binary mask with same lenght as time series
 #  ALT1- simplest idea is to use the first point corresponding to a value over some set threshold
-#tris_thresh_mask = ds_trisonica.isel(flight_tris=0)["S"] > 7
+#        tris_thresh_mask = ds_trisonica.isel(flight_tris=0)["S"] > 7
 # ALT2 - robust peak detection: has to determine lag, threshold in terms of z-score and influence
-# NOTE initial offset computation by spike detection has to overlay the two timeseries sufficiently before the offset computed by correlation can be done
+#        NOTE spike detection intends to overlay the two timeseries sufficiently
+#             before the offset computed by correlation can be done
 from timeseries_tools import thresholding_algo
 masknan_trisonica = ~ds_trisonica.isel(flight_tris=0)["S"].isnull().values
 out_spikedet = thresholding_algo(
@@ -162,10 +166,9 @@ out_spikedet = thresholding_algo(
 # get spikes - as a mask
 spikes = out_spikedet["signals"].astype(bool)
 # get the time of the first spike
-#time_first_spike_trisonica = ds_trisonica.isel(flight_tris=0)["Time"][masknan_trisonica][spikes][0]
 time_first_spike_trisonica = ds_trisonica.isel(flight_tris=0)["tfs"][masknan_trisonica][spikes][0]
+
 # 2. compute the time difference of the first spike and the start time of the flight records
-#offset_trisonica = ds_flightrecords.isel(flight_frec=1)["datetime"][0] - time_first_spike_trisonica
 offset_trisonica = ds_flightrecords.isel(flight_frec=1)["tfs"][0] - time_first_spike_trisonica
 
 # 3. Interpolate / resample and compute the correlation to get a better offset
@@ -206,12 +209,28 @@ S0resampled_postime_nonan["tfs"] = S0resampled_postime_nonan["tfs"] - offset_xco
 Sest_drone.plot(); S0resampled_postime_nonan.plot(); plt.show()
 breakpoint()
 
+# ----- Test the general function implemented in time series tools ------
+from timeseries_tools import overlay_timeseries
+ds_flightrecords = ds_flightrecords.swap_dims({"index_frec" : "tfs"})
+ds_trisonica = ds_trisonica.swap_dims({"index_tris" : "tfs"})
+da1 = ds_trisonica["S"].isel(flight_tris=0)
+da1.attrs = ds_trisonica.attrs
+#da2 = ds_flightrecords["WEATHER.windSpeed [m_s]"].isel(flight_frec=1).dropna(dim="tfs")
+da2 = ds_flightrecords["WEATHER.windSpeed [m_s]"].isel(flight_frec=1)
+da2.attrs = ds_flightrecords.attrs
+out = overlay_timeseries(
+  da1 = da1,
+  da2 = da2,
+  lag = 2000,
+  influence = 0.5,
+  threshold = 7,
+)
+breakpoint()
+
 # ------------- Inspection after synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
 f, axes = plt.subplots(2,3)
 # plot all common variables to check if offset is plausible
-ds_flightrecords = ds_flightrecords.swap_dims({"index_frec" : "tfs"})
-ds_trisonica = ds_trisonica.swap_dims({"index_tris" : "tfs"})
 ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica - offset_xcorrmax
 # NOTE: flight 0 for the drone was with the AltumPT camera
 palette = ["#ff5733", "#33dbff", "#75ff33"]
