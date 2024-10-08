@@ -186,8 +186,6 @@ S0resampled_postime_nonan = S0resampled[S0resampled.tfs>=0].dropna(dim="tfs")
 # TODO make the part with rolling window + dot product more efficient
 # NOTE window size is unecessarily large given that the offset is not very large (~few min)
 # construct a rolling window of the same size as the trisonica time series
-rollSest = Sest_drone.rolling(tfs=S0resampled_postime_nonan.sizes["tfs"]).construct("window_dim")
-# construct a rolling window of the same size as the trisonica time series
 rollS0 = S0resampled_postime_nonan.rolling(
   tfs    = Sest_drone.sizes["tfs"], 
   center = True,
@@ -203,20 +201,9 @@ offset_xcorrmax = (\
   - \
   rollS0.isel(window_dim=dotmaxS0_idx).dropna(dim="tfs").tfs[-1] \
 )
-# TODO test other methods like periodic convolution which should peak at the shift were the two time series most overlap
-# TODO Might have to copy Sest_drone and make rename dim to window_dim to match the rolling window
-dotprod_Sest_S0rs = rollSest.fillna(0).dot(S0resampled_postime_nonan)
-dotmax_idx = dotprod_Sest_S0rs.argmax().values
-#xcorrS0wdim = xr.corr(rollS0wdim, Sest_drone, dim="window_dim")
-# compute the time where the the two time series are maximally correlated = fine offset
-offset_xcorrmax_incomplete_signal = rollSest.isel(window_dim=dotmax_idx).dropna(dim="tfs").tfs[0]
-#offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=xcorrS0wdim.argmax())
-#offset_xcorrmax = xcorrS0wdim.tfs.isel(tfs=abs(xcorrS0wdim).argmax())
 # add fine offset from maximum correlation
 S0resampled_postime_nonan["tfs"] = S0resampled_postime_nonan["tfs"] - offset_xcorrmax
-#S0resampled_postime_nonan["tfs"] = S0resampled_postime_nonan["tfs"] - offset_xcorrmax_incomplete_signal
 Sest_drone.plot(); S0resampled_postime_nonan.plot(); plt.show()
-#print("offset from max xcorr is %.1f s"%(offset_xcorrmax.values.astype(float)*1e-9 ))
 breakpoint()
 
 # ------------- Inspection after synchronizing trisonica to drone ------------
