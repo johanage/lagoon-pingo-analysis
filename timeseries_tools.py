@@ -44,12 +44,13 @@ def thresholding_algo(
 
 
 def overlay_timeseries(
-  da1       : xr.DataArray, # array to compute offset for
-  da2       : xr.DataArray, # reference data
-  lag       : int,
-  threshold : float,
-  influence : float,
-  timekey   : str = "tfs", # time from start
+  da1           : xr.DataArray, # array to compute offset for
+  da2           : xr.DataArray, # reference data
+  lag           : int,
+  threshold     : float,
+  influence     : float,
+  timekey       : str = "tfs", # time from start
+  offset_coarse : float = None,
 ) -> Tuple:
 #TODO
   """
@@ -64,23 +65,24 @@ def overlay_timeseries(
   
   """
 #TODO
+  if offset_coarse is None:
+    masknan1 = ~da1.isnull().values
+    out_spikedet = thresholding_algo(
+      da1.values[masknan1],
+      # Right lag has to be chosen to detect the correct type of peak, low lag means smaller peaks detected
+      lag       = lag, 
+      threshold = threshold,
+      influence = influence,
+    )
+    # get spikes - as a mask
+    spikes = out_spikedet["signals"].astype(bool)
+    # get the time of the first spike
+    time_first_spike = da1[timekey][masknan1][spikes][0]
 
-  masknan1 = ~da1.isnull().values
-  out_spikedet = thresholding_algo(
-    da1.values[masknan1],
-    # Right lag has to be chosen to detect the correct type of peak, low lag means smaller peaks detected
-    lag       = lag, 
-    threshold = threshold,
-    influence = influence,
-  )
-  # get spikes - as a mask
-  spikes = out_spikedet["signals"].astype(bool)
-  # get the time of the first spike
-  time_first_spike = da1[timekey][masknan1][spikes][0]
-
-  # 2. compute the time difference of the first spike and the start time of the flight records
-  offset1 = da2[timekey][0] - time_first_spike
-
+    # 2. compute the time difference of the first spike and the start time of the flight records
+    offset1 = da2[timekey][0] - time_first_spike
+  else:
+    offset1 = offset_coarse
   # 3. Interpolate / resample and compute the correlation to get a better offset
   # Resample to global time domain (sampe freq but still offset)
   da1resampled = da1.resample({timekey : "%.2fs"%da2.attrs["median_sampling_rate"]}).mean()
@@ -102,7 +104,6 @@ def overlay_timeseries(
   # compute correlation between the two datasets
   dotmax1 = roll1.fillna(0).dot(da2nonan)
   # ... and the index to the offset that corresponds to max correlation
-  breakpoint()
   dotmax1_idx = dotmax1.argmax().values
   # offset as the time difference between last no-NaN time in first and dotmax time series
   offset_xcorrmax = (\
