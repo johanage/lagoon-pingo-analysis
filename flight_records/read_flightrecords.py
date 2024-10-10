@@ -13,7 +13,9 @@ fns.sort()
 # keys to save
 keys_to_save = [
   'CUSTOM.date [local]', 'CUSTOM.updateTime [local]', 'OSD.flyTime [s]', # time variables
-  'OSD.latitude', 'OSD.longitude', 'OSD.height [m]',           # drone position
+  'OSD.latitude', 'OSD.longitude',                             # drone hor position
+  # height above ground?  altitude (above sealevel)?
+  'OSD.height [m]', 'OSD.altitude [m]',                        # drone vert position
   'OSD.xSpeed [m/s]', 'OSD.ySpeed [m/s]', 'OSD.zSpeed [m/s]',  # drone velocity
   'WEATHER.windDirection', 'WEATHER.windSpeed [m/s]',          # wind variable estimation
   'OSD.pitch', 'OSD.roll', 'OSD.yaw',                          # orientation drone 
@@ -30,9 +32,8 @@ for i, x in enumerate(fns):
     on_bad_lines       = "skip",
     index_col          = False,
     usecols            = keys_to_save,
-    #dtype              = float,
     decimal            = ",",
-  )#[keys_to_save]
+  )
   df_temp["datetime"] = pd.to_datetime(
     [
       "%s %s"%( x,y.replace(",",".").replace("p.m.", "pm").replace("a.m.", "am")) for x,y in zip(
@@ -43,35 +44,42 @@ for i, x in enumerate(fns):
     dayfirst = True,
     #format   = "%d.%m.%Y %I:%M:S.%f %p",
   )
-
-  ds_temp = xr.Dataset.from_dataframe(df_temp.set_index(np.arange(df_temp.shape[0])) )
-  
+  df_temp["tfs"] = df_temp["datetime"] - df_temp["datetime"][0]
+  df_temp = df_temp.set_index("tfs")
+  ds_temp = xr.Dataset.from_dataframe( df_temp )
+  # ---- Resample onto regular (time) domain -----
+  # NOTE drone has a sampling rate of ~10Hz 
+  #      - this can be checked from the hist of dt's in the raw data
+  ds_temp = ds_temp.dropna(dim="tfs").resample({"tfs" : "0.1s"}).mean()#interpolate("cubic")
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
-    shape_old = ds_flightrecords.sizes["index"]
-    shape_new = ds_temp.sizes["index"]
+    shape_old = ds_flightrecords.sizes["tfs"]
+    shape_new = ds_temp.sizes["tfs"]
     largest_isnew = shape_new > shape_old
     shape_largest = max(shape_old, shape_new)
     if largest_isnew:
       dsnans = xr.full_like(ds_temp[{
-        "index" : slice(shape_old, shape_new)
+        "tfs" : slice(shape_old, shape_new)
       }], np.nan)
-      ds_flightrecords = xr.concat([ds_flightrecords, dsnans], dim="index")
+      ds_flightrecords = xr.concat([ds_flightrecords, dsnans], dim="tfs")
     else:
       if len(ds_flightrecords.sizes) == 2:
         dsnans = xr.full_like(ds_flightrecords[{
           "flight" : i-1, 
-          "index"  : slice(shape_new, shape_old)
+          "tfs"    : slice(shape_new, shape_old)
         }], np.nan)
       else:
         dsnans = xr.full_like(ds_flightrecords[{
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
-      ds_temp = xr.concat([ds_temp, dsnans], dim="index")
+      ds_temp = xr.concat([ds_temp, dsnans], dim="tfs")
   
   if ds_flightrecords.sizes == {}:
     ds_flightrecords = ds_temp.copy()
   else:
+    breakpoint()
+    # TODO fix issue due to pandas index (tfs) has duplicate values
+    # NOTE errmsg: ValueError: cannot reindex or align along dimension 'tfs' because the (pandas) index has duplicate values
     ds_flightrecords = xr.concat([ ds_flightrecords, ds_temp], dim="flight")
 
 # example plot of height per datetime

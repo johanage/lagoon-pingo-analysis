@@ -10,6 +10,8 @@ PATH = os.path.join(ROOT, local)
 # open the flight record dataset
 fn_flightrecords = "flight_records/svalbard_flightrecords.nc"
 ds_flightrecords = xr.open_dataset(os.path.join(PATH, fn_flightrecords) )
+# NOTE from CEST to UTC
+ds_flightrecords["datetime"] = ds_flightrecords["datetime"] - np.array([2]).astype("<m8[h]")
 ds_flightrecords = ds_flightrecords.rename({
   "flight" : "flight_frec",
   "index"  : "index_frec"
@@ -105,11 +107,19 @@ for i, (ds, timekey, fkey, ikey) in enumerate(zip(
   # -> based on the sampling rate of the sensors
   # -> global time coordinate is time from start (tfs)
   # -> facilitate interpolation between datasets
+  # -> every flight has shared time coordinates
   
   # NOTE mean was just a quick choice - check if other statistics like median is better
   sr = ds["dt"].median()#.mean()
   # want sampling rate rounded to 2 decimals in seconds (not nanosec.)
   sr = np.round(sr.astype(float)*1e-9, decimals=2)
+  # ---- Round to 1s sampling time for Aeris
+  """
+  if timekey == "Time Stamp":
+    sr = np.round(sr.astype(float)*1e-9, decimals=1)
+  else:
+    sr = np.round(sr.astype(float)*1e-9, decimals=2)
+  """
   ds.attrs["median_sampling_rate"] = sr.values
   # equidist times
   key_index  = [k for k in ds.dims if "index" in k][0]
@@ -159,13 +169,13 @@ Sdrone.attrs     = ds_flightrecords.attrs
 out_windspeed    = overlay_timeseries(
   da1 = Strisonica,
   da2 = Sdrone,
-  lag = 2000,
-  influence = 0.5,
-  threshold = 7,
+  lag = 2000,      # |
+  influence = 0.5, # | - Default values in the function
+  threshold = 7,   # |
 )
-breakpoint()
 
 # ----------- Compute offsets for other variables ----------------
+
 # Pitch
 pitch_trisonica       = ds_trisonica["PI"].isel(flight_tris=0)
 pitch_trisonica.attrs = ds_trisonica.attrs
@@ -174,11 +184,9 @@ pitch_drone.attrs     = ds_flightrecords.attrs
 out_pitch             = overlay_timeseries(
   da1 = pitch_trisonica,
   da2 = pitch_drone,
-  lag = 2000,
-  influence = 0.5,
-  threshold = 7,
   offset_coarse = out_windspeed[0].values,
 )
+
 # Roll
 roll_trisonica       = ds_trisonica["R0"].isel(flight_tris=0)
 roll_trisonica.attrs = ds_trisonica.attrs
@@ -187,39 +195,86 @@ roll_drone.attrs     = ds_flightrecords.attrs
 out_roll             = overlay_timeseries(
   da1 = roll_trisonica,
   da2 = roll_drone,
-  lag = 2000,
-  influence = 0.5,
-  threshold = 7,
   offset_coarse = out_windspeed[0].values,
 )
 breakpoint()
 # ------------- Inspection after synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
-f, axes = plt.subplots(2,3)
+f, axes = plt.subplots(1,3)
 # plot all common variables to check if offset is plausible
+offset_trisonica = out_windspeed[0]
+offset_xcorrmax  = np.median(
+  [x.astype(float).values*1e-9 for x in [
+    out_pitch[1],
+    out_roll[1],
+    out_windspeed[1]
+  ]]
+) # out_windspeed[1]
+offset_xcorrmax = (1e9*offset_xcorrmax).astype("<m8[ns]")
 ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica - offset_xcorrmax
 # NOTE: flight 0 for the drone was with the AltumPT camera
-palette = ["#ff5733", "#33dbff", "#75ff33"]
-[axes[0,i].plot(
-  ds_flightrecords.isel(flight_frec=1)["tfs"],
-  ds_flightrecords.isel(flight_frec=1)[key],
-  label = key,
-  color = palette[i],
-) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
+palette1 = ["#ff5733", "#33dbff", "#75ff33"]
+palette2 = ["#ff1733", "#331bff", "#499f20"]
 # plot common variables trisonica
-[axes[1, i].plot(
+[axes[i].plot(
   ds_trisonica.isel(flight_tris=0)["tfs"],
   ds_trisonica.isel(flight_tris=0)[key], 
   label = key,
-  color = palette[i],
+  color = palette2[i],
+  alpha = 0.5,
 ) for i, key in enumerate(["PI", "R0", "S"]) ]
+# plot the drone variables
+[axes[i].plot(
+  ds_flightrecords.isel(flight_frec=1)["tfs"],
+  ds_flightrecords.isel(flight_frec=1)[key],
+  label = key,
+  color = palette1[i],
+) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
+
 masknan = ~ds_flightrecords["OSD.pitch"].isel(flight_frec=1).isnull()
 [ax.set_xlim(0,ds_flightrecords["tfs"][masknan][-1]) for ax in axes.flatten()]
 f.legend()
 f.show()
 breakpoint()
 
+# ------ Synchronise Aeris MIRA Strato with the drone flight records ------------
+# swapdims from index to time from start (tfs)
+ds_aeris            = ds_aeris.swap_dims({"index_aeris" : "tfs"})
+offset_aeris_coarse = (
+    ds_aeris["Time Stamp"].isel(flight_aeris=0)[0] \
+    - \
+    ds_flightrecords["datetime"].isel(flight_frec=1)[0]
+)
+# the aeris sensor starts logging when the drone power is turned on
+# NOTE i.e. befor the drone is armed and the flight record starts
+#ds_aeris["tfs"] = ds_aeris["tfs"] - abs(offset_aeris_coarse)
+breakpoint()
 
+# Computing offset for latitude
+lat_aeris       = ds_aeris["Latitude"].isel(flight_aeris=0)
+lat_aeris.attrs = ds_aeris.attrs
+#lat_aeris.attrs["median_sampling_rate"] = np.round(ds_aeris.attrs["median_sampling_rate"],1)
+lat_drone       = ds_flightrecords["OSD.latitude"].isel(flight_frec=1)
+lat_drone.attrs = ds_flightrecords.attrs
+out_lat         = overlay_timeseries(
+  da1 = lat_drone,
+  da2 = lat_aeris, # aeris sr = 1/10 drone sr
+  offset_coarse = abs(offset_aeris_coarse).astype("<m8[s]"),
+  #offset_coarse = np.array(0).astype("<m8[ns]"),
+)
+
+# Computing offset for longitude
+lon_aeris       = ds_aeris["Longitude"].isel(flight_aeris=0)
+lon_aeris.attrs = ds_aeris.attrs
+#lon_aeris.attrs["median_sampling_rate"] = np.round(ds_aeris.attrs["median_sampling_rate"],1)
+lon_drone       = ds_flightrecords["OSD.longitude"].isel(flight_frec=1)
+lon_drone.attrs = ds_flightrecords.attrs
+out_lon         = overlay_timeseries(
+  da1 = lon_drone,
+  da2 = lon_aeris, # aeris sr = 1/10 drone sr
+  offset_coarse =  abs(offset_aeris_coarse).astype("<m8[s]"),
+  #offset_coarse = np.array(0).astype("<m8[ns]"),
+)
 
 # save merged dataset
 ds_merged.to_netcdf(
