@@ -40,17 +40,6 @@ ds_gasfinder = ds_gasfinder.rename({
   #  "index"  : "index_gasf"
 })
 
-# create merged datset
-"""ds_merged = xr.merge([
-  ds_flightrecords,
-  ds_aeris,
-  ds_trisonica,
-  ds_gasfinder
-])"""
-
-# rename illegal variable names, e.g. not allowed to use /
-#ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
-
 # ---- Comput the delta T
 # plot the time stamps as a sanity check
 """fig, axs = plt.subplots(3,4)
@@ -270,29 +259,61 @@ ds_aeris["tfs"] = ds_aeris["tfs"] - abs(offset_aeris_coarse)
 # Computing offset for latitude
 lat_aeris       = ds_aeris["Latitude"].isel(flight_aeris=0)
 lat_aeris.attrs = ds_aeris.attrs
-#lat_aeris.attrs["median_sampling_rate"] = np.round(ds_aeris.attrs["median_sampling_rate"],1)
 lat_drone       = ds_flightrecords["OSD.latitude"].isel(flight_frec=1)
 lat_drone.attrs = ds_flightrecords.attrs
 out_lat         = overlay_timeseries(
   da1 = lat_drone,
   da2 = lat_aeris, # aeris sr = 1/10 drone sr
-  #offset_coarse = abs(offset_aeris_coarse).astype("<m8[s]"),
   offset_coarse = np.array(0).astype("<m8[ns]"),
 )
-breakpoint()
 
 # Computing offset for longitude
 lon_aeris       = ds_aeris["Longitude"].isel(flight_aeris=0)
 lon_aeris.attrs = ds_aeris.attrs
-#lon_aeris.attrs["median_sampling_rate"] = np.round(ds_aeris.attrs["median_sampling_rate"],1)
 lon_drone       = ds_flightrecords["OSD.longitude"].isel(flight_frec=1)
 lon_drone.attrs = ds_flightrecords.attrs
 out_lon         = overlay_timeseries(
   da1 = lon_drone,
   da2 = lon_aeris, # aeris sr = 1/10 drone sr
-  #offset_coarse =  abs(offset_aeris_coarse).astype("<m8[s]"),
   offset_coarse = np.array(0).astype("<m8[ns]"),
 )
+
+# --- Correcting offset in the Aeries domain ----
+ds_aeris["tfs"] = ds_aeris["tfs"] - np.mean([out_lat[1].values, out_lon[1].values])
+
+breakpoint()
+
+# ---- Merge datasets ------ #
+# create merged datset
+ds_merged = xr.merge([
+  ds_flightrecords,
+  ds_aeris,
+  ds_trisonica,
+  ds_gasfinder
+])
+
+# ---------- Computing offset for the gasfinder dataset
+# Computing offset for longitude
+lilevel       = ds_gasfinder["light_level"].isel(flight_gasf=0)
+livevel.attrs = ds_aeris.attrs
+
+# TODO append the location of the tripod per flight to the dataset
+
+# TODO compute the distance from the drone to the gasfinder per flight
+
+# TODO use correlation between distance between drone and gasfinder to find to compute the offset
+
+_drone     = ds_flightrecords["OSD.longitude"].isel(flight_frec=1)
+lon_drone.attrs = ds_flightrecords.attrs
+out_lon         = overlay_timeseries(
+  da1 = lon_drone,
+  da2 = lon_aeris, # aeris sr = 1/10 drone sr
+  offset_coarse = np.array(0).astype("<m8[ns]"),
+)
+
+# rename illegal variable names, e.g. not allowed to use /
+ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
+
 
 # save merged dataset
 ds_merged.to_netcdf(

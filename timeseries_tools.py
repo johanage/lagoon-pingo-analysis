@@ -110,7 +110,6 @@ def overlay_timeseries(
   
   # compute correlation between the rolling window and the low freq. dataset
   dotmax1 = xr.corr(roll1, da2nonan, dim=timekey)
-  breakpoint()
   # ... and the index to the offset that corresponds to max correlation
   dotmax1_idx = dotmax1.argmax().values
   # offset as the time difference between last no-NaN time in first and dotmax time series
