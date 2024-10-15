@@ -2,6 +2,7 @@ import xarray as xr
 import os
 import pandas as pd
 import numpy as np
+from matplotlib import pyplot as plt
 
 # define directories where data and git repo is
 PATH = "/home/johanfag/Projects/lagoon-pingo-analysis/"
@@ -33,36 +34,49 @@ for i,fn in enumerate(fns):
     df["Time Stamp"],
     format   = "%m/%d/%Y %H:%M:%S.%f",
   )
-  
+  # establish the global coordinate time from start
+  # -> resample from later
+  df = df.set_index("Time Stamp")
+  # copy the timestamp as a variable
+  df["Time Stamp"] = df.index.copy()
+  # ---- Resample onto regular (time) domain -----
+  # NOTE Aeris has a sampling rate of ~1Hz
+  #      -> this can be checked from the hist of dt's in the raw data
+  #      -> Resample with timestamp as index
+  df = df.resample("1s").mean()
+  # compute the time from start based on the regular (equidist.) timestamp
+  df["tfs"] = df.index - df.index[0]
+  # set index from timestamp to time from start as this is a global time coord
+  df = df.set_index("tfs")
   # convert all vars that are numeric
   for k in df.keys():
     if "Time Stamp" not in k:
       df[k] = pd.to_numeric(df[k], errors="coerce")
-  
   # make temporary dataset
   ds_temp = df.to_xarray()
+  
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
-    shape_old = ds_all.sizes["index"]
-    shape_new = ds_temp.sizes["index"]
+    shape_old = ds_all.sizes["tfs"]
+    shape_new = ds_temp.sizes["tfs"]
     largest_isnew = shape_new > shape_old
     shape_largest = max(shape_old, shape_new)
     if largest_isnew:
       dsnans = xr.full_like(ds_temp[{
-        "index" : slice(shape_old, shape_new)
+        "tfs" : slice(shape_old, shape_new)
       }], np.nan)
-      ds_all = xr.concat([ds_all, dsnans], dim="index")
+      ds_all = xr.concat([ds_all, dsnans], dim="tfs")
     else:
       if len(ds_all.sizes) == 2:
         dsnans = xr.full_like(ds_all[{
           "flight" : i-1,
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
       else:
         dsnans = xr.full_like(ds_all[{
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
-      ds_temp = xr.concat([ds_temp, dsnans], dim="index")
+      ds_temp = xr.concat([ds_temp, dsnans], dim="tfs")
     
     ds_all = xr.concat([ ds_all, ds_temp], dim="flight")
 
@@ -72,7 +86,6 @@ for i,fn in enumerate(fns):
 # rename variables with illegal symbols, e.g. /
 ds_all = ds_all.rename_vars({x : x.replace("/", "_") for x in ds_all.keys()}) 
 #ds_all = ds_all.rename_vars({"C2/C1" : "C2_C1"}) 
-
 # save to netcdf
 ds_all.to_netcdf(
   os.path.join(path2files, "svalbard_aeris_all_flights.nc"),

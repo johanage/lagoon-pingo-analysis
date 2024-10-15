@@ -46,36 +46,60 @@ for i,fn in enumerate([x for x in fns if x not in fns_badstructure]):
     yearfirst = True,
     format    = "%y:%m:%d:%H:%M:%S.%f"
   )
+  # Set timestamp as index
+  df = df.set_index("Time")
+  # add the timestamp as a variable
+  df["Time"] = df.index.copy()
+  
+  # convert strings of numerical data to numerical data
   for k in df.keys():
     if "Time" not in k:
       df[k] = pd.to_numeric(df[k], errors="coerce")
 
+  # Resample onto regular (time) domain with raw timestamp as index (domain)
+  # TODO determine the best resampling approach
+  #  -> check if pandas allow for nearest, linear, cubic interpolation schemes
+  # TODO confirm how the resampled timeseries compare to the raw timeseries
+  #  -> use high freq variable to evaluate the resampling
+  df = df.resample("0.05s").mean()
+  # establish the global coordinate time from start
+  df["tfs"] = df.index - df.index[0]
+  # set the global time coord as index
+  df = df.set_index("tfs") 
+  
+
+  # convert from dataframe to xarary dataset
   ds_temp = df.to_xarray()
-  # if want to save as .nc files for each separate flight
-  #ds_all.to_netcdf(os.path.join(path2files, fn.split(".")[0]+".nc")
+
+  # ---- Resample onto regular (time) domain -----
+  # NOTE Trisonica has a sampling rate of ~20Hz (logged but in reality ~10Hz max)
+  #      -> this can be checked from the hist of dt's in the raw data
+  #ds_temp = ds_temp.resample({"tfs" : "0.05s"}).interpolate("cubic")
+  # TODO figure out why resampling sometimes produce duplicate indices
+  #ds_temp = ds_temp.drop_duplicates(dim="tfs")
 
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
-    shape_old = ds_all.sizes["index"]
-    shape_new = ds_temp.sizes["index"]
+    shape_old = ds_all.sizes["tfs"]
+    shape_new = ds_temp.sizes["tfs"]
     largest_isnew = shape_new > shape_old
     shape_largest = max(shape_old, shape_new)
     if largest_isnew:
       dsnans = xr.full_like(ds_temp[{
-        "index" : slice(shape_old, shape_new)
+        "tfs" : slice(shape_old, shape_new)
       }], np.nan)
-      ds_all = xr.concat([ds_all, dsnans], dim="index")
+      ds_all = xr.concat([ds_all, dsnans], dim="tfs")
     else:
       if len(ds_all.sizes) == 2:
         dsnans = xr.full_like(ds_all[{
           "flight" : i-1,
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
       else:
         dsnans = xr.full_like(ds_all[{
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
-      ds_temp = xr.concat([ds_temp, dsnans], dim="index")
+      ds_temp = xr.concat([ds_temp, dsnans], dim="tfs")
     
     ds_all = xr.concat([ ds_all, ds_temp], dim="flight")
 

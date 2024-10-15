@@ -103,34 +103,42 @@ for i, fn in enumerate(fns):
 
   # remove buggy datapoints
   nobug_mask = (log["Dheader"].astype(str) == "$GFDTA") # the buggy lines with Dheader $GFDBG gets filtered out already in the read_csv function
-  log.loc[nobug_mask, "date_time"] = pd.to_datetime(log.loc[nobug_mask, "date_time"])
-  
+  #log.loc[nobug_mask, "date_time"] = pd.to_datetime(log.loc[nobug_mask, "date_time"])
+  log["date_time"] = pd.to_datetime(log["date_time"])
+  # establish the global coordinate time from start
+  log["tfs"] = log["date_time"] - log["date_time"][0]
+  log = log.set_index("tfs")
+
   # make dataset from dataframe
   ds_temp = log.to_xarray()
+  # Remove duplicate times
+  # -> lose some data point - TODO determine if this is important or not
+  ds_temp = ds_temp.dropna(dim="tfs")
 
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
-    shape_old = ds_all.sizes["index"]
-    shape_new = ds_temp.sizes["index"]
+    shape_old = ds_all.sizes["tfs"]
+    shape_new = ds_temp.sizes["tfs"]
     largest_isnew = shape_new > shape_old
     shape_largest = max(shape_old, shape_new)
     if largest_isnew:
       dsnans = xr.full_like(ds_temp[{
-        "index" : slice(shape_old, shape_new)
+        "tfs" : slice(shape_old, shape_new)
       }], np.nan)
-      ds_all = xr.concat([ds_all, dsnans], dim="index")
+      ds_all = xr.concat([ds_all, dsnans], dim="tfs")
     else:
       if len(ds_all.sizes) == 2:
         dsnans = xr.full_like(ds_all[{
           "flight" : i-1,
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
       else:
         dsnans = xr.full_like(ds_all[{
-          "index"  : slice(shape_new, shape_old)
+          "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
-      ds_temp = xr.concat([ds_temp, dsnans], dim="index")
-    
+      ds_temp = xr.concat([ds_temp, dsnans], dim="tfs")
+   
+    # merge consecutive temp. datsets into one
     ds_all = xr.concat([ ds_all, ds_temp], dim="flight")
 
   if ds_all.sizes == {}:

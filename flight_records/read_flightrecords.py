@@ -36,28 +36,42 @@ for i, x in enumerate(fns):
   )
   df_temp["datetime"] = pd.to_datetime(
     [
-      "%s %s"%( x,y.replace(",",".").replace("p.m.", "pm").replace("a.m.", "am")) for x,y in zip(
+      "%s %s"%( x,y.replace(",",".").replace("p.m.", "PM").replace("a.m.", "AM")) for x,y in zip(
         df_temp["CUSTOM.date [local]"].astype(str).to_numpy(), 
         df_temp["CUSTOM.updateTime [local]"].astype(str).to_numpy()
       )
     ],
     dayfirst = True,
+    format="%d.%m.%Y %I:%M:%S.%f %p",
   )
-  df_temp["tfs"] = df_temp["datetime"] - df_temp["datetime"][0]
+  # convert all vars that are numeric
+  for k in df_temp.keys():
+    if "datetime" not in k:
+      df_temp[k] = pd.to_numeric(df_temp[k], errors="coerce")
+
+  # establish the global coordinate time from start
+  # -> resample from later
+  df_temp = df_temp.set_index("datetime")
+  # copy the timestamp as a variable
+  df_temp["datetime"] = df_temp.index.copy()
+  #---- Resample onto regular (time) domain -----
+  # NOTE DJI M300 has a sampling rate of ~10Hz
+  #      -> this can be checked from the hist of dt's in the raw data
+  #      -> Resample with timestamp as index
+  df_temp = df_temp.resample("0.1s").mean()
+  # compute the time from start based on the regular (equidist.) timestamp
+  df_temp["tfs"] = df_temp.index - df_temp.index[0]
+  # set index from timestamp to time from start as this is a global time coord
   df_temp = df_temp.set_index("tfs")
+  # convert dataframe to dataset
   ds_temp = xr.Dataset.from_dataframe( df_temp )
   # ---- Resample onto regular (time) domain -----
   # NOTE drone has a sampling rate of ~10Hz 
-  #      - this can be checked from the hist of dt's in the raw data
-  #ds_temp = ds_temp.dropna(dim="tfs").resample({"tfs" : "0.1s"}).interpolate("cubic")
-  # TODO fix the issue with 12H jumps due to bad treatment of am / pm
-  ds_temp = ds_temp.resample({"tfs" : "0.1s"}).interpolate("cubic")
+  #      -> this can be checked from the hist of dt's in the raw data
+  #ds_temp = ds_temp.resample({"tfs" : "0.1s"}).interpolate("cubic")
   # TODO figure out why resampling sometimes produce duplicate indices
-  ds_temp = ds_temp.drop_duplicates(dim="tfs")
+  #ds_temp = ds_temp.drop_duplicates(dim="tfs")
 
-  # TODO fix if endpoints are dropped in dropna or interpolation
-  # NOTE for now just set the first to zero
-  #ds_temp["tfs"] = ds_temp["tfs"] - ds_temp["tfs"][0]
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
     shape_old = ds_flightrecords.sizes["tfs"]

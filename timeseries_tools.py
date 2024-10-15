@@ -52,6 +52,7 @@ def overlay_timeseries(
   influence     : float = 0.5,
   timekey       : str   = "tfs", # time from start
   offset_coarse : float = None,
+  fill_method   : str   = "nearest",
 ) -> Tuple:
 #TODO
   """
@@ -61,7 +62,6 @@ def overlay_timeseries(
   Args:
    - da1 : data-array from sensor 1, excpects that key is given
    - da2 : data-array from sensor 2, excpects that key is given
-
   Out:
   
   """
@@ -81,46 +81,39 @@ def overlay_timeseries(
     time_first_spike = da1[timekey][masknan1][spikes][0]
 
     # 2. compute the time difference of the first spike and the start time of the flight records
+    # TODO currently dependent of the sign of the offset - now assumes negative offset, i.e. offset1 <0 is True
     offset1 = da2[timekey][0] - time_first_spike
   else:
     offset1 = offset_coarse
 
+  # Fill gaps by interpolating 
+  da2nonan = da2.interpolate_na(dim=timekey, method=fill_method).dropna(dim=timekey)
+  
   # 3. Interpolate / resample and compute the correlation to get a better offset
-  # Resample to global time domain (sampe freq but still offset)
-  da1resampled = da1.resample({timekey : "%.2fs"%da2.attrs["median_sampling_rate"]}).mean()
-  # NOTE when irregular sampling rates occur then there will be an offset due to misalignment -> this is fixed above
-  da2nonan = da2.dropna(dim=timekey)
-  # TODO currently dependent of the sign of the offset - now assumes negative offset, i.e. offset1 <0 is True
+  # -> interpolate onto global time domain (sampe freq but still offset)
+  da1resampled = da1.interp_like(da2[timekey])
+  #da1resampled = da1.resample({timekey : "%.2fs"%da2.attrs["median_sampling_rate"]}).mean()
+  
   # add rough offset from spike detection
   da1resampled[timekey] = da1resampled[timekey] + offset1
-  # ---- Handling if the time domains are never aligned (e.g. case of drone + Aeris)
-  # -> due to irregular sampling rate (non-integer ratio between sampling rates of two time seris)
-  # -> due to irregular offset 
-  # find closest point in resampled da1 (regular time domain) to first time in ref. ds (aka ds2)
-  closest_init_time = da2.sel(tfs = da1resampled.tfs[0], method="nearest").tfs
-  alignment_offset = abs(closest_init_time - da1resampled.tfs[0])
-  # correct for alignment offset in ref. ds (aka ds2)
-  da2[timekey] = da2[timekey] - alignment_offset
   
-  # ------------------ Rough offset corrected for --------------------------------------- #
+  # ------------------ Rough offset corrected for ------------- #
   # 4. Estimate and apply fine offset from correlation maximization (equiv. max of a periodic convoloution)
   # use only positiv times and drop NaNs
   da1resampled_postime_nonan = da1resampled[da1resampled.tfs>=0].dropna(dim=timekey)
-  # TODO make the part with rolling window + dot product more efficient
-  # NOTE window size is unecessarily large given that the offset is not very large (~few min)
+  
   # construct a rolling window of the same size as the trisonica time series
   roll1 = da1resampled_postime_nonan.rolling(
-    tfs    = da2nonan.sizes[timekey],
+    tfs    = da1resampled_postime_nonan.sizes[timekey],
     center = True,
   ).construct("window_dim")
-  # compute correlation between the two datasets
-  # TODO fix issue of nonoverlapping times -> this results in a ZERO dotprod
-  dotmax1 = roll1.fillna(0).dot(da2nonan)
+  
+  # compute correlation between the rolling window and the low freq. dataset
+  dotmax1 = xr.corr(roll1, da2nonan, dim=timekey)
+  breakpoint()
   # ... and the index to the offset that corresponds to max correlation
   dotmax1_idx = dotmax1.argmax().values
   # offset as the time difference between last no-NaN time in first and dotmax time series
-  #TODO fix issue where the window randomly starts from left to right or right to left
-  breakpoint()
   offset_xcorrmax = (\
     # NOTE assumes that the time series is shifted from right to left
     roll1.isel(window_dim=0).dropna(dim=timekey)[timekey][-1] \
@@ -132,7 +125,7 @@ def overlay_timeseries(
     # NOTE assumes that time series is shifted from right to left
     offset_xcorrmax = roll1.isel(window_dim=dotmax1_idx).dropna(dim=timekey)[timekey][0]
   # add fine offset from maximum correlation
-  da1resampled_postime_nonan[timekey] = da1resampled_postime_nonan[timekey] - offset_xcorrmax
+  da1resampled_postime_nonan[timekey] = da1resampled_postime_nonan[timekey] + abs(offset_xcorrmax)
   
   # ------------------ Fine offset corrected for --------------------------------------- #
   return (offset1, offset_xcorrmax, da1resampled_postime_nonan)
