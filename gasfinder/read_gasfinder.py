@@ -111,10 +111,6 @@ for i, fn in enumerate(fns):
 
   # make dataset from dataframe
   ds_temp = log.to_xarray()
-  # Remove duplicate times
-  # -> lose some data point - TODO determine if this is important or not
-  ds_temp = ds_temp.dropna(dim="tfs")
-
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
     shape_old = ds_all.sizes["tfs"]
@@ -137,15 +133,36 @@ for i, fn in enumerate(fns):
           "tfs"  : slice(shape_new, shape_old)
         }], np.nan)
       ds_temp = xr.concat([ds_temp, dsnans], dim="tfs")
-   
-    # merge consecutive temp. datsets into one
-    ds_all = xr.concat([ ds_all, ds_temp], dim="flight")
+    
+    #  ----- Merge consecutive temp. datsets into one -------
+    # NOTE dropping the duplicate values (different variable value at same index, aka tfs)
+    # -> instead of some average or similar
+    # -> defaults to left value, also here not apparent what to choose  
+    ds_all = xr.concat(
+      [ 
+        ds_all.drop_duplicates(dim="tfs"), 
+        ds_temp.drop_duplicates(dim="tfs")
+      ], 
+      dim="flight"
+    )
 
   if ds_all.sizes == {}:
     ds_all = ds_temp.copy()
 
 # rename variables with illegal symbols, e.g. /
 ds_all = ds_all.rename_vars({x : x.replace("/", "_") for x in ds_all.keys()}) 
+
+# TODO
+# Compute locations of the tripod at the three locations
+# -> Format : (lat, lon, alt)
+loc1 = []
+loc2 = []
+loc3 = []
+
+# TODO
+# Add location of the tripod at each flight
+ds_all["pos_tripod"] = ("flight", [
+
 
 # save to netcdf
 ds_all.to_netcdf(

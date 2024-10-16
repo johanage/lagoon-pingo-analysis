@@ -14,21 +14,18 @@ ds_flightrecords = xr.open_dataset(os.path.join(PATH, fn_flightrecords) )
 ds_flightrecords["datetime"] = ds_flightrecords["datetime"] - np.array([2]).astype("<m8[h]")
 ds_flightrecords = ds_flightrecords.rename({
   "flight" : "flight_frec",
-  #"index"  : "index_frec"
 })
 # open aeris dataset
 fn_aeris = "aeris/svalbard_aeris_all_flights.nc"
 ds_aeris = xr.open_dataset(os.path.join(PATH, fn_aeris) )
 ds_aeris = ds_aeris.rename({
   "flight" : "flight_aeris",
-  #  "index"  : "index_aeris"
 })
 # open trisonica dataset
 fn_trisonica = "trisonica/svalbard_trisonica_all_flights.nc"
 ds_trisonica = xr.open_dataset(os.path.join(PATH, fn_trisonica) )
 ds_trisonica = ds_trisonica.rename({
   "flight" : "flight_tris",
-  #  "index"  : "index_tris"
 })
 
 
@@ -37,87 +34,7 @@ fn_gasfinder = "gasfinder/svalbard_gasfinder_all_flights.nc"
 ds_gasfinder = xr.open_dataset(os.path.join(PATH, fn_gasfinder) )
 ds_gasfinder = ds_gasfinder.rename({
   "flight" : "flight_gasf",
-  #  "index"  : "index_gasf"
 })
-
-# ---- Comput the delta T
-# plot the time stamps as a sanity check
-"""fig, axs = plt.subplots(3,4)
-[axs[0,i].set_title(t) for i,t in enumerate(["Flight records", "Aeris", "Trisonica", "Gasfinder"]) ]
-[axs[1,i].set_title(t) for i,t in enumerate(["TFS"]*4) ]
-[axs[2,i].set_title(t) for i,t in enumerate(["$\Delta t [ns]$"]*4) ]
-"""
-# iterate through all flights and do
-#  - compute dt
-#  - correct for jumps in the time stamp
-#  - plot the time stamps vs. index
-#  - plot the time step lenghts as a histogram (in ns)
-"""for i, (ds, timekey, fkey, ikey) in enumerate(zip(
-  [ds_flightrecords, ds_aeris, ds_trisonica, ds_gasfinder],
-  ["datetime", "Time Stamp", "Time", "date_time"],
-  ["flight_frec", "flight_aeris", "flight_tris", "flight_gasf"],
-  #["index_frec", "index_aeris", "index_tris", "index_gasf"],
-  ["tfs"]*4,
-)):
-  # check the logging freq of the drone
-  ds["dt"] = xr.full_like(ds[timekey].astype(float), np.nan)
-  for j in range(ds.sizes[fkey]):
-    # store time stamp in temp variable
-    time = ds.isel({fkey : j})[timekey]
-    # make mask for NaN-values
-    masknan = ~time.isnull()
-    # compute the time step length in ns
-    dt = time[masknan][1:].values - time[masknan][:-1].values
-    # store the time step length in each dataset
-    index_key_dt = ds[ikey].isel({ikey : masknan.cumsum()[masknan][:-1]-1 })
-    ds["dt"].loc[{fkey:j, ikey : index_key_dt}] = dt
-    
-    # ----- TODO --------
-    # -> histogram can be outside the loop (just dropna)
-    # -> lines can be plotted by a oneliner
-    # plot the time vs. index
-    axs[0,i].plot(ds[timekey].isel({fkey : j}))
-    # plot hist over delta t
-    ds["dt"].isel({fkey : j}).plot.hist(ax=axs[2,i])
-    # print flight duration in minutes
-    if timekey == "Time Stamp":
-      breakpoint()
-    d_max_min = time[masknan].max().astype(float).values - time[masknan].min().astype(float).values
-    print("Flight ", j, "Timekey : ", timekey, ", max - min", d_max_min*1e-9/60)
-    
-"""
-
-""" --------- Hardcoded solution ----------------------------------
-      -> now fixed in the original read scripts
-  # ---------- Establish equidistant global coordinates ------------
-  # -> based on the sampling rate of the sensors
-  # -> global time coordinate is time from start (tfs)
-  # -> facilitate interpolation between datasets
-  # -> every flight has shared time coordinates
-  
-  # NOTE mean was just a quick choice - check if other statistics like median is better
-  sr = ds["dt"].median()#.mean()
-  # want sampling rate rounded to 2 decimals in seconds (not nanosec.)
-  sr = np.round(sr.astype(float)*1e-9, decimals=2)
-  # ---- Round to 1s sampling time for Aeris
-  if timekey == "Time Stamp":
-    sr = np.round(sr.astype(float)*1e-9, decimals=1)
-  else:
-    sr = np.round(sr.astype(float)*1e-9, decimals=2)
-  ds.attrs["median_sampling_rate"] = sr.values
-  # equidist times
-  key_index  = [k for k in ds.dims if "index" in k][0]
-  time_equidist = xr.date_range(
-    start   = time.values[0], 
-    periods = ds.sizes[key_index],
-    freq    = "%.2fs"%sr,
-  )
-  tfs = time_equidist - time_equidist[0]
-  ds["tfs"] = (key_index, tfs)
-  axs[1,i].plot(ds["tfs"])
-  """
-
-#fig.show()
 
 # ----- Hardcode the median sampling rates into the dataset attributes -----
 ds_flightrecords.attrs["median_sampling_rate"] = 0.1
@@ -139,6 +56,7 @@ fprev, axes_prev = plt.subplots(2,3)
   ds_trisonica.isel(flight_tris=0)[key], 
 ) for i,key in enumerate(["PI", "R0", "S"]) ]
 fprev.show()
+
 # ------------ Synchronozing trisonica to drone ---------------------------
 # Plan:
 # 1. Use robust peak detection to determine the response when the drone is armed. i
@@ -147,13 +65,12 @@ fprev.show()
 # 3. Resample / interpolate the data with the highest frequency (e.g. trisonica with 20Hz sr vs. 10Hz sr for the drone)
 # 4. Estimate and apply offset by maximising the correlation between the time series now that they have the same distance between "sampled" points.
 # 5. Do for as many variables as possible to check for consistent offset.
-# ---------------- Plan stop -----------------------------------------------------
+# ---------------------------------------------------------------------------
+
 # ----- Solve using the general function implemented in time series tools ------
 from timeseries_tools import overlay_timeseries
-#ds_flightrecords = ds_flightrecords.swap_dims({"index_frec" : "tfs"})
-#ds_trisonica = ds_trisonica.swap_dims({"index_tris" : "tfs"})
 
-# dummy example with trigonometric functions to test offset computation
+# ---- Dummy example with trigonometric functions to test offset computation
 """
 dummy1 = xr.DataArray( 
   np.sin(np.linspace(0,2*np.pi,1000)),

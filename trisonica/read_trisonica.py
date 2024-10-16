@@ -71,13 +71,6 @@ for i,fn in enumerate([x for x in fns if x not in fns_badstructure]):
   # convert from dataframe to xarary dataset
   ds_temp = df.to_xarray()
 
-  # ---- Resample onto regular (time) domain -----
-  # NOTE Trisonica has a sampling rate of ~20Hz (logged but in reality ~10Hz max)
-  #      -> this can be checked from the hist of dt's in the raw data
-  #ds_temp = ds_temp.resample({"tfs" : "0.05s"}).interpolate("cubic")
-  # TODO figure out why resampling sometimes produce duplicate indices
-  #ds_temp = ds_temp.drop_duplicates(dim="tfs")
-
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
     shape_old = ds_all.sizes["tfs"]
