@@ -198,7 +198,55 @@ out_lon         = overlay_timeseries(
 # --- Correcting offset in the Aeries domain ----
 ds_aeris["tfs"] = ds_aeris["tfs"] - np.mean([out_lat[1].values, out_lon[1].values])
 
+# ---------- Computing offset for the gasfinder dataset
+# Computing offset for longitude
+lilevel       = ds_gasfinder["light_level"].isel(flight_gasf=0)
+lilevel.attrs = ds_gasfinder.attrs
+pos_retro_lastflight = (78.24094, 15.75392) # (lat, lon)
+
+# TODO compute the distance from the drone to the gasfinder per flight
 breakpoint()
+# Make a DA filled with nan vals for the lat. of the retro (mostly interpolation of the drone lat.)
+ds_gasfinder["lat_retro"] = xr.fill_like(ds_gasfinder["gas_concentration"], np.nan)
+
+
+# 1st flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 0}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+# 2nd flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+# 3rd flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+# 4th flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+# 5th flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+# 6th flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+# 7th flight
+ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+
+
+
+
+# TODO use correlation between distance between drone and gasfinder to find to compute the offset
+
+# ----- Compute offset between gasfinder and drone based one
+# -> correlation between light level and distance between the drone and gasfinder
+# -> -- || --            
+dist_drone       = ds_flightrecords["OSD.longitude"].isel(flight_frec=1)
+dist_drone.attrs = ds_flightrecords.attrs
+out_gasfinder    = overlay_timeseries(
+  da1 = lilevel,
+  da2 = dist_drone, # aeris sr = 1/10 drone sr
+  offset_coarse = np.array(0).astype("<m8[ns]"),
+)
+
 
 # ---- Merge datasets ------ #
 # create merged datset
@@ -208,29 +256,8 @@ ds_merged = xr.merge([
   ds_trisonica,
   ds_gasfinder
 ])
-
-# ---------- Computing offset for the gasfinder dataset
-# Computing offset for longitude
-lilevel       = ds_gasfinder["light_level"].isel(flight_gasf=0)
-livevel.attrs = ds_aeris.attrs
-
-# TODO append the location of the tripod per flight to the dataset
-
-# TODO compute the distance from the drone to the gasfinder per flight
-
-# TODO use correlation between distance between drone and gasfinder to find to compute the offset
-
-_drone     = ds_flightrecords["OSD.longitude"].isel(flight_frec=1)
-lon_drone.attrs = ds_flightrecords.attrs
-out_lon         = overlay_timeseries(
-  da1 = lon_drone,
-  da2 = lon_aeris, # aeris sr = 1/10 drone sr
-  offset_coarse = np.array(0).astype("<m8[ns]"),
-)
-
 # rename illegal variable names, e.g. not allowed to use /
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
-
 
 # save merged dataset
 ds_merged.to_netcdf(

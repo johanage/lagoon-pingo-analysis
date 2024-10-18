@@ -140,8 +140,8 @@ for i, fn in enumerate(fns):
     # -> defaults to left value, also here not apparent what to choose  
     ds_all = xr.concat(
       [ 
-        ds_all.drop_duplicates(dim="tfs"), 
-        ds_temp.drop_duplicates(dim="tfs")
+        ds_all.drop_duplicates(  dim="tfs" ), 
+        ds_temp.drop_duplicates( dim="tfs" )
       ], 
       dim="flight"
     )
@@ -154,15 +154,68 @@ ds_all = ds_all.rename_vars({x : x.replace("/", "_") for x in ds_all.keys()})
 
 # TODO
 # Compute locations of the tripod at the three locations
-# -> Format : (lat, lon, alt)
-loc1 = []
-loc2 = []
-loc3 = []
+# -> Format : (lat, lon), set alt later
+# Date(s): 27.08.24
+loc1 = [ # on the north side of the large pond
+  (78.24129, 15.75064), # Camera iPhone11: Straigt aboce the tripod mount
+  (78.24125, 15.75063), # Camera iPhone11: south side of tripod
+  (75.24126, 15.75056), # Camera iPhone11: west side of tripod
+  (75.24130, 15.75067), # Camera iPhone11: NNW side of tripod
+  (75.24138, 15.74978), # Camera iPhone11: NNE side of tripod
+]
+
+# Date(s): {29, 31}.08.24
+loc2 = [ # on top of the Pingo between the two ponds
+  (78.23975, 15.75372), # Garmin GPSMAP position from top of tripod  
+  (78.23977, 15.75403), # Camera iPhoneSE Gen2: east side of the tripod
+  (78.23975, 15.75408), # Camera iPhoneSE Gen2: southe side of the tripod
+  (78.23975, 15.75385), # Camera iPhoneSE Gen2: west side of the tripod
+  (78.23976, 15.75372), # Camera iPhoneSE Gen2: WNW side of the tripod
+  (78.23977, 15.75382), # Camera iPhoneSE Gen2: NNW side of the tripod
+]
+
+# Date(s): 01.09.24
+loc3 = [ # On the west side of the middle between the two ponds
+  (78.23994, 15.75100), # Garmin GPSMAP position from the top of the tripod
+  (78.23994, 15.75098), # Camera iPhoneSE Gen2: ENE side of the tripod
+  (78.23994, 15.75098), # Camera iPhoneSE Gen2: ESE side of the tripod
+]
 
 # TODO
 # Add location of the tripod at each flight
-ds_all["pos_tripod"] = ("flight", [
+# --- Computing the mean/other statistic of the position of the tripod 
+#     -> from the GPS and camera position
+meanloc1 = np.mean(loc1, axis=0)
+meanloc2 = np.mean(loc2, axis=0)
+meanloc3 = np.mean(loc3, axis=0)
+# NOTE have to look at the data before determining the which flight nr is associated to which tripod position 
+# -> because the logging was not always stopped after each flight
+ds_all["lat_tripod"] = ("flight", [
+  meanloc1[0], #1 27.08.24
+  meanloc2[0], #2 29.08.24
+  meanloc2[0], #3 31.08.24
+  meanloc2[0], #4 31.08.24
+  meanloc2[0], #5 31.08.24
+  meanloc2[0], #6 31.08.24
+  meanloc3[0], #7 01.09.24
+])
 
+ds_all["lon_tripod"] = ("flight", [
+  meanloc1[1], #1 27.08.24
+  meanloc2[1], #2 29.08.24
+  meanloc2[1], #3 31.08.24
+  meanloc2[1], #4 31.08.24
+  meanloc2[1], #5 31.08.24
+  meanloc2[1], #6 31.08.24
+  meanloc3[1], #7 01.09.24
+])
+
+# TODO split the several logs per flight into different flights
+# -> determine the slices by inspection aka manually
+breakpoint()
+
+# TODO add retro location as well
+# NOTE mostly mounted on the drone but in the experiment where all sensors were used it was placed on the ground
 
 # save to netcdf
 ds_all.to_netcdf(
@@ -170,4 +223,4 @@ ds_all.to_netcdf(
   engine = "netcdf4",
   format = "NETCDF4",
 )
- 
+
