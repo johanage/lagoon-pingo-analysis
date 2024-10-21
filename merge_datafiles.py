@@ -2,6 +2,8 @@ import xarray as xr
 import os
 from matplotlib import pyplot as plt
 import pandas as pd, numpy as np
+import utm
+
 # define the root and relevant local directories
 ROOT = "/home/johanfag/"
 local = "Projects/lagoon-pingo-analysis"
@@ -15,6 +17,35 @@ ds_flightrecords["datetime"] = ds_flightrecords["datetime"] - np.array([2]).asty
 ds_flightrecords = ds_flightrecords.rename({
   "flight" : "flight_frec",
 })
+
+# ---- Convert the lat-long to UTM ------
+nanDA = xr.full_like(ds_flightrecords["OSD.latitude"], np.nan)
+posmask = ~ds_flightrecords["OSD.latitude"].isnull()
+ds_flightrecords["UTM.easting"]     = nanDA.copy()
+ds_flightrecords["UTM.northing"]    = nanDA.copy()
+
+for i in range(ds_flightrecords.sizes["flight_frec"]):
+  # compute the utm for flight i
+  out_utm = utm.from_latlon(
+    ds_flightrecords["OSD.latitude"].isel(flight_frec=i).dropna(dim="tfs").values,
+    ds_flightrecords["OSD.longitude"].isel(flight_frec=i).dropna(dim="tfs").values,
+  )
+  # compute last index that is not nan-valued
+  nonanidx = posmask.isel(flight_frec=i).sum(dim="tfs").values
+  # assign the coordinates to the nonan coordinates
+  (
+    ds_flightrecords["UTM.easting"][i,:nonanidx], 
+    ds_flightrecords["UTM.northing"][i,:nonanidx],  
+    ds_flightrecords.attrs["UTM.zone_number"],  
+    ds_flightrecords.attrs["UTM.zone_letter"],  
+  ) = (
+    out_utm[0],
+    out_utm[1],
+    out_utm[2],
+    out_utm[3],
+  )
+
+
 # open aeris dataset
 fn_aeris = "aeris/svalbard_aeris_all_flights.nc"
 ds_aeris = xr.open_dataset(os.path.join(PATH, fn_aeris) )
@@ -198,40 +229,46 @@ out_lon         = overlay_timeseries(
 # --- Correcting offset in the Aeries domain ----
 ds_aeris["tfs"] = ds_aeris["tfs"] - np.mean([out_lat[1].values, out_lon[1].values])
 
-# ---------- Computing offset for the gasfinder dataset
+# ---------- Computing offset for the gasfinder dataset ------------------------------------
 # Computing offset for longitude
 lilevel       = ds_gasfinder["light_level"].isel(flight_gasf=0)
 lilevel.attrs = ds_gasfinder.attrs
 pos_retro_lastflight = (78.24094, 15.75392) # (lat, lon)
+breakpoint()
+
+# TODO compute the UTM dist in the flight records between tripod and retro (drone pos)
+
+# Compute UTM position of the tripod from latlon
+ds_gasfinder["UTM.easting"]  = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
+ds_gasfinder["UTM.northing"] = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
+ds_gasfinder["dist_retro"] = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
+for i in range(ds_gasfinder.sizes["flight_gasf"]):
+  (ds_gasfinder["UTM.easting"][i], 
+   ds_gasfinder["UTM.northing"][i],
+   ds_gasfinder.attrs["UTM.zone_nr"][i],
+   ds_gasfinder.attrs["UTM.zone_letter"][i],
+  ) = utm.from_latlon(
+    ds_gasfinder["lat_tripod"].isel(flight_gasf=i).values,
+    ds_gasfinder["lon_tripod"].isel(flight_gasf=i).values,
+  )
+  # Compute the distance between the retro and the gasfinder
+  # NOTE assume tripod height of 1.5m
+  # TODO figure out how to downsample the UTM pos to get distance 
+  #TODO ds_gasfinder[i]["dist_retro"] = (\
+    #()**2,
+    #()**2,
+    #()**2,
+  #)**.5
+# Compute last flight retro UTM positions from latlon
+utm_retro_lastflight = utm.from_latlon(pos_retro_lastflight[0], pos_retro_lastflight[1])
 
 # TODO compute the distance from the drone to the gasfinder per flight
-breakpoint()
 # Make a DA filled with nan vals for the lat. of the retro (mostly interpolation of the drone lat.)
-ds_gasfinder["lat_retro"] = xr.fill_like(ds_gasfinder["gas_concentration"], np.nan)
+ds_gasfinder["lat_retro"] = xr.full_like(ds_gasfinder["gas_concentration"], np.nan)
 
-
-# 1st flight
+breakpoint()
+# Interpolating usen tfs as domain between gasfinder and drone records
 ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 0}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-# 2nd flight
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-# 3rd flight
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-# 4th flight
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-# 5th flight
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-# 6th flight
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-# 7th flight
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 1}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
-
 
 
 # TODO use correlation between distance between drone and gasfinder to find to compute the offset
