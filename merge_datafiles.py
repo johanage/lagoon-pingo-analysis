@@ -67,7 +67,30 @@ ds_gasfinder = ds_gasfinder.rename({
   "flight" : "flight_gasf",
 })
 
-# ----- Hardcode the median sampling rates into the dataset attributes -----
+# make empty utm tripod positions
+ds_gasfinder["UTM.easting_tripod"]  = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
+ds_gasfinder["UTM.northing_tripod"] = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
+# fill in tripod utm pos
+for i in range(ds_gasfinder.sizes["flight_gasf"]):
+  # compute the utm for flight i
+  out_utm = utm.from_latlon(
+    ds_gasfinder["lat_tripod"].isel(flight_gasf=i).values,
+    ds_gasfinder["lon_tripod"].isel(flight_gasf=i).values,
+  )
+  # assign the coordinates to the nonan coordinates
+  (
+    ds_gasfinder["UTM.easting_tripod"][i], 
+    ds_gasfinder["UTM.northing_tripod"][i],  
+    ds_gasfinder.attrs["UTM.zone_number"],  
+    ds_gasfinder.attrs["UTM.zone_letter"],  
+  ) = (
+    out_utm[0],
+    out_utm[1],
+    out_utm[2],
+    out_utm[3],
+  )
+breakpoint()
+# ----- Hardcoded the median sampling rates into the dataset attributes -----
 ds_flightrecords.attrs["median_sampling_rate"] = 0.1
 ds_aeris.attrs["median_sampling_rate"]         = 1
 ds_trisonica.attrs["median_sampling_rate"]     = 0.05
@@ -111,7 +134,6 @@ dummy2 = xr.DataArray(
   np.sin(np.linspace(0,2*np.pi,100)+ 0.7*np.pi), 
   coords = {"tfs" : np.linspace(0,2*np.pi,100)},  
 )
-breakpoint()
 out_dummy = overlay_timeseries(
   da1 = dummy1,
   da2 = dummy2,
@@ -234,31 +256,55 @@ ds_aeris["tfs"] = ds_aeris["tfs"] - np.mean([out_lat[1].values, out_lon[1].value
 lilevel       = ds_gasfinder["light_level"].isel(flight_gasf=0)
 lilevel.attrs = ds_gasfinder.attrs
 pos_retro_lastflight = (78.24094, 15.75392) # (lat, lon)
-breakpoint()
 
 # TODO compute the UTM dist in the flight records between tripod and retro (drone pos)
+ds_flightrecords["dist_GF2tripod_retro"] = xr.full_like(ds_flightrecords["OSD.yaw"], np.nan)
 
-# Compute UTM position of the tripod from latlon
-ds_gasfinder["UTM.easting"]  = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
-ds_gasfinder["UTM.northing"] = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
-ds_gasfinder["dist_retro"] = xr.full_like(ds_gasfinder["lat_tripod"], np.nan)
-for i in range(ds_gasfinder.sizes["flight_gasf"]):
-  (ds_gasfinder["UTM.easting"][i], 
-   ds_gasfinder["UTM.northing"][i],
-   ds_gasfinder.attrs["UTM.zone_nr"][i],
-   ds_gasfinder.attrs["UTM.zone_letter"][i],
-  ) = utm.from_latlon(
-    ds_gasfinder["lat_tripod"].isel(flight_gasf=i).values,
-    ds_gasfinder["lon_tripod"].isel(flight_gasf=i).values,
+# Establish distance function
+def dist3d(xs,ys,zs):
+  return ( (xs[0]-xs[1])**2 + (ys[0]-ys[1])**2 + (zs[0]-zs[1])**2 )**.5
+
+# --- Fill in distance in the respective flights where this is relevant ---
+idx_fr_gasfinder = [2, 3, 8, 9, 10, 15, 16, 17, 18, 23, 24, 25, 26]
+"""
+ds_fr_wgasfinder = [
+  # 1 27.08.24
+  ds_flightrecords.isel(flight_frec=2)
+  # 2 27.08.24
+  ds_flightrecords.isel(flight_frec=3)
+  # 3 29.08.24
+  ds_flightrecords.isel(flight_frec=8)
+  # 4 29.08.24
+  ds_flightrecords.isel(flight_frec=9)
+  # 5 29.08.24
+  ds_flightrecords.isel(flight_frec=10)
+  # 6 31.08.24
+  ds_flightrecords.isel(flight_frec=15)
+  # 7 31.08.24
+  ds_flightrecords.isel(flight_frec=16)
+  # 8 31.08.24
+  ds_flightrecords.isel(flight_frec=17)
+  # 9 31.08.24
+  ds_flightrecords.isel(flight_frec=18)
+  # 10 01.09.24
+  ds_flightrecords.isel(flight_frec=23)
+  # 11 01.09.24
+  ds_flightrecords.isel(flight_frec=24)
+  # 12 01.09.24
+  ds_flightrecords.isel(flight_frec=25)
+  # 13 01.09.24
+  ds_flightrecords.isel(flight_frec=26)
+]
+"""
+breakpoint()
+for j,i in enumerate(idx_fr_gasfinder):
+  ds_flightrecords["dist_GF2tripod_retro"][i] = dist3d(
+   (ds_flightrecords["UTM.easting"][i], ds_gasfinder["UTM.easting_tripod"][j]),
+   (ds_flightrecords["UTM.northing"][i], ds_gasfinder["UTM.northing_tripod"][j]),
+   (ds_flightrecords["OSD.height [m]"][i], 1.5)
   )
-  # Compute the distance between the retro and the gasfinder
-  # NOTE assume tripod height of 1.5m
-  # TODO figure out how to downsample the UTM pos to get distance 
-  #TODO ds_gasfinder[i]["dist_retro"] = (\
-    #()**2,
-    #()**2,
-    #()**2,
-  #)**.5
+
+
 # Compute last flight retro UTM positions from latlon
 utm_retro_lastflight = utm.from_latlon(pos_retro_lastflight[0], pos_retro_lastflight[1])
 
@@ -283,7 +329,6 @@ out_gasfinder    = overlay_timeseries(
   da2 = dist_drone, # aeris sr = 1/10 drone sr
   offset_coarse = np.array(0).astype("<m8[ns]"),
 )
-
 
 # ---- Merge datasets ------ #
 # create merged datset
