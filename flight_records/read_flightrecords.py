@@ -65,12 +65,6 @@ for i, x in enumerate(fns):
   df_temp = df_temp.set_index("tfs")
   # convert dataframe to dataset
   ds_temp = xr.Dataset.from_dataframe( df_temp )
-  # ---- Resample onto regular (time) domain -----
-  # NOTE drone has a sampling rate of ~10Hz 
-  #      -> this can be checked from the hist of dt's in the raw data
-  #ds_temp = ds_temp.resample({"tfs" : "0.1s"}).interpolate("cubic")
-  # TODO figure out why resampling sometimes produce duplicate indices
-  #ds_temp = ds_temp.drop_duplicates(dim="tfs")
 
   # add NaNs to the missing datapoints to match the shape
   if i > 0:
@@ -98,8 +92,6 @@ for i, x in enumerate(fns):
   if ds_flightrecords.sizes == {}:
     ds_flightrecords = ds_temp.copy()
   else:
-    # TODO fix issue due to pandas index (tfs) has duplicate values
-    # NOTE errmsg: ValueError: cannot reindex or align along dimension 'tfs' because the (pandas) index has duplicate values
     ds_flightrecords = xr.concat([ ds_flightrecords, ds_temp], dim="flight")
 
 # example plot of height per datetime

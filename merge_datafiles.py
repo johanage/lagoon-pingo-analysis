@@ -18,6 +18,11 @@ ds_flightrecords = ds_flightrecords.rename({
   "flight" : "flight_frec",
 })
 
+# ----- Remove short flights ----
+# NOTE should have 22 in total
+keepflight_idx = [int(x.values) for x in ds_flightrecords.flight_frec if x not in [15,16,21,26]]
+ds_flightrecords = ds_flightrecords.isel(flight_frec = keepflight_idx)
+
 # ---- Convert the lat-long to UTM ------
 nanDA = xr.full_like(ds_flightrecords["OSD.latitude"], np.nan)
 posmask = ~ds_flightrecords["OSD.latitude"].isnull()
@@ -45,6 +50,7 @@ for i in range(ds_flightrecords.sizes["flight_frec"]):
     out_utm[3],
   )
 
+# 
 
 # open aeris dataset
 fn_aeris = "aeris/svalbard_aeris_all_flights.nc"
@@ -89,7 +95,6 @@ for i in range(ds_gasfinder.sizes["flight_gasf"]):
     out_utm[2],
     out_utm[3],
   )
-breakpoint()
 # ----- Hardcoded the median sampling rates into the dataset attributes -----
 ds_flightrecords.attrs["median_sampling_rate"] = 0.1
 ds_aeris.attrs["median_sampling_rate"]         = 1
@@ -265,7 +270,7 @@ def dist3d(xs,ys,zs):
   return ( (xs[0]-xs[1])**2 + (ys[0]-ys[1])**2 + (zs[0]-zs[1])**2 )**.5
 
 # --- Fill in distance in the respective flights where this is relevant ---
-idx_fr_gasfinder = [2, 3, 8, 9, 10, 15, 16, 17, 18, 23, 24, 25, 26]
+
 """
 ds_fr_wgasfinder = [
   # 1 27.08.24
@@ -296,13 +301,46 @@ ds_fr_wgasfinder = [
   ds_flightrecords.isel(flight_frec=26)
 ]
 """
-breakpoint()
-for j,i in enumerate(idx_fr_gasfinder):
+idx_fr_gasfinder = [2, 3, 8, 9, 10, 15, 16, 17, 18, 19, 20, 21, 22]
+idx_gasfinder    = [0, 1, 2, 3, 4,   5,  6,  7,  8,  9,  9,  9,  9] 
+for j,i in zip(idx_gasfinder, idx_fr_gasfinder):
   ds_flightrecords["dist_GF2tripod_retro"][i] = dist3d(
    (ds_flightrecords["UTM.easting"][i], ds_gasfinder["UTM.easting_tripod"][j]),
    (ds_flightrecords["UTM.northing"][i], ds_gasfinder["UTM.northing_tripod"][j]),
    (ds_flightrecords["OSD.height [m]"][i], 1.5)
   )
+
+# Fit an AR-model to get a "smoother" output
+from statsmodels.tsa.ar_model import AutoReg
+mask_lightlevel = (ds_gasfinder.isel(flight_gasf=2)["light_level"] > 2000) \
+  & (ds_gasfinder.isel(flight_gasf=2)["light_level"] < 12000)
+c_CH4_masked = ds_gasfinder.isel(flight_gasf=2)["gas_concentration"][mask_lightlevel].dropna(dim="tfs").to_dataframe()
+# plotting rolling average of the methane concentration to inspect correlation
+ds_flightrecords.isel(flight_frec=8)["dist_GF2tripod_retro"].plot()
+plt.plot(c_CH4_masked.index.values-np.array([4.3e11]).astype("<m8[ns]"), c_CH4_masked.to_xarray().rolling(tfs=5).mean()["gas_concentration"])
+plt.show()
+"""
+mod = AutoReg(
+  c_CH4_masked, 
+  lags  = 4, 
+  #trend = "t"
+)
+# fit the model and plot
+res = mod.fit()
+fig = res.plot_predict(0,c_CH4_masked.size)
+ax = fig.gca()
+c_CH4_AR = ax.get_lines()[0].get_ydata()[1:]
+ax.lines[0].remove()
+ax.plot(c_CH4_masked.index, c_CH4_AR )
+ax.plot(c_CH4_masked.index, c_CH4_masked.values )
+fig.show()
+"""
+breakpoint()
+# Sanity check plot
+#fig, ax = plt.subplots(1,1)
+#ds_flightrecords["dist_GF2tripod_retro"].isel(flight_frec=8).plot(ax=ax)
+#(200*ds_gasfinder.isel(flight_gasf=2)["gas_concentration"].rolling(tfs=10).mean()/ds_gasfinder.isel(flight_gasf=2)["gas_concentration"].max().values ).plot(ax=ax, ms=5, ls="", marker=".")
+
 
 
 # Compute last flight retro UTM positions from latlon
@@ -315,7 +353,6 @@ ds_gasfinder["lat_retro"] = xr.full_like(ds_gasfinder["gas_concentration"], np.n
 breakpoint()
 # Interpolating usen tfs as domain between gasfinder and drone records
 ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 0}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
-
 
 # TODO use correlation between distance between drone and gasfinder to find to compute the offset
 
