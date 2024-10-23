@@ -170,9 +170,6 @@ ds270824_1.loc[{"tfs" : ds_all.tfs[idx_t1_270824:idx_t2_270824]}] = ds_all.isel(
 mask = ~ds270824_1["Dheader"].isnull()
 ds270824_1["tfs"] = ds270824_1["tfs"] - ds270824_1["tfs"][mask][0]   
 
-# NOTE new indexing starting from 0
-#ds270824_1.loc[{"tfs" : ds_all.tfs[:idx_t2_270824-idx_t1_270824]}] = ds_all.isel(flight=0, tfs=slice(0, idx_t2_270824 - idx_t1_270824) )
-
 # --- 2nd split ----
 t3_270824     = np.array([3.11e12]).astype("<m8[ns]")
 t4_270824     = np.array([4.78e12]).astype("<m8[ns]")
@@ -186,9 +183,6 @@ ds270824_2.loc[{"tfs" : ds_all.tfs[idx_t3_270824:idx_t4_270824]}] = ds_all.isel(
 # Shift such that tfs at index 0 to 0
 mask = ~ds270824_2["Dheader"].isnull()
 ds270824_2["tfs"] = ds270824_2["tfs"] - ds270824_2["tfs"][mask][0]   
-
-# NOTE set correct tfs indexing but timestamp becomes incorrect 
-#ds270824_2.loc[{"tfs" : ds_all.tfs[:idx_t4_270824-idx_t3_270824]}] = ds_all.isel(flight=0, tfs=slice(0, idx_t4_270824 - idx_t3_270824) )
 
 # Date : 29.08.24
 # TODO double check that this is correct now
@@ -206,9 +200,6 @@ ds290824_1.loc[{"tfs" : ds_all.tfs[idx_t1_290824:idx_t2_290824]}] = ds_all.isel(
 mask = ~ds290824_1["Dheader"].isnull()
 ds290824_1["tfs"] = ds290824_1["tfs"] - ds290824_1["tfs"][mask][0]   
 
-# NOTE new indexing -> incorrect timestamp
-#ds290824_1.loc[{"tfs" : ds_all.tfs[:idx_t2_290824-idx_t1_290824]}] = ds_all.isel(flight=1, tfs=slice(0, idx_t2_290824 - idx_t1_290824) )
-
 # --- 2nd split ---
 t3_290824     = np.array([1.95e12]).astype("<m8[ns]")
 t4_290824     = np.array([3.28e12]).astype("<m8[ns]")
@@ -222,9 +213,6 @@ ds290824_2.loc[{"tfs" : ds_all.tfs[idx_t3_290824:idx_t4_290824]}] = ds_all.isel(
 # -> shift indexing s.t. tfs at index 0 is 0
 mask = ~ds290824_2["Dheader"].isnull()
 ds290824_2["tfs"] = ds290824_2["tfs"] - ds290824_2["tfs"][mask][0]   
-
-# NOTE new indexing -> incorrect timestamp
-#ds290824_2.loc[{"tfs" : ds_all.tfs[:idx_t4_290824-idx_t3_290824]}] = ds_all.isel(flight=1, tfs=slice(0, idx_t4_290824 -idx_t3_290824) )
 
 # --- 3rd split ---
 t5_290824     = np.array([4.28e12]).astype("<m8[ns]")
@@ -240,19 +228,6 @@ ds290824_3.loc[{"tfs" : ds_all.tfs[idx_t5_290824:idx_t6_290824]}]= ds_all.isel(f
 mask = ~ds290824_3["Dheader"].isnull()
 ds290824_3["tfs"] = ds290824_3["tfs"] - ds290824_3["tfs"][mask][0]   
 
-# NOTE new indexing -> incorrect timestamp
-#ds290824_3.loc[{"tfs" : ds_all.tfs[:idx_t6_290824-idx_t5_290824]}]= ds_all.isel(flight=1, tfs=slice(0, idx_t6_290824 - idx_t5_290824) )
-
-# --- 4th split --- NOTE there were only 3 flights so this is wrong
-"""
-t7_290824     = np.array([4.28e12]).astype("<m8[ns]")
-t8_290824     = np.array([4.98e12]).astype("<m8[ns]")
-idx_t7_290824 = ( ds_all.tfs < t7_290824 ).sum().values
-idx_t8_290824 = ( ds_all.tfs < t8_290824 ).sum().values
-ds290824_4    = xr.full_like(ds_all.isel(flight=0), np.nan)
-#ds290824_4.loc[{"tfs" : ds_all.tfs[idx_t7_290824:idx_t8_290824]}] = ds_all.isel(flight=1, tfs=slice(idx_t7_290824, idx_t8_290824) )
-ds290824_4.loc[{"tfs" : ds_all.tfs[:idx_t8_290824-idx_t7_290824]}] = ds_all.isel(flight=1, tfs=slice(0, idx_t8_290824 - idx_t7_290824) )
-"""
 # Concatenate the datasets after split
 ds_merged = xr.concat([
     ds270824_1,
@@ -260,7 +235,6 @@ ds_merged = xr.concat([
     ds290824_1,
     ds290824_2,
     ds290824_3,
-    #ds290824_4,
     ds_all.isel(flight=2), # 310824 nr.1
     ds_all.isel(flight=3), # 310824 nr.2
     ds_all.isel(flight=4), # 310824 nr.3
@@ -269,38 +243,7 @@ ds_merged = xr.concat([
   ],
   dim = "flight",
 )
-#TODO determine to split or keep one length
-# -> can use the times from the drone flights to determine the splitting once the offset is computed
-"""
-# Date: 01.09.24
-# --- 1st split ---
-t1_010924     = np.array([0.15e12]).astype("<m8[ns]")
-t2_010924     = np.array([0.6e12]).astype("<m8[ns]")
-idx_t1_010924 = ( ds_all.tfs < t1_010924 ).sum().values
-idx_t2_010924 = ( ds_all.tfs < t2_010924).sum().values
-ds010924_1    = ds_all.isel(flight=7, tfs=slice(idx_t1_010924, idx_t2_010924) )
 
-# --- 2nd split ---
-t3_010924     = np.array([0.85e12]).astype("<m8[ns]")
-t4_010924     = np.array([1.65e12]).astype("<m8[ns]")
-idx_t3_010924 = ( ds_all.tfs < t3_010924 ).sum().values
-idx_t4_010924 = ( ds_all.tfs < t4_010924 ).sum().values
-ds010924_2    = ds_all.isel(flight=7, tfs=slice(idx_t3_010924, idx_t4_010924) )
-
-# --- 3rd split ---
-t5_010924     = np.array([1.95e12]).astype("<m8[ns]")
-t6_010924     = np.array([3.28e12]).astype("<m8[ns]")
-idx_t5_010924 = ( ds_all.tfs < t5_010924 ).sum().values
-idx_t6_010924 = ( ds_all.tfs < t6_010924 ).sum().values
-ds010924_3    = ds_all.isel(flight=7, tfs=slice(idx_t5_010924, idx_t6_010924) )
-
-# --- 4th split ---
-t7_010924     = np.array([4.28e12]).astype("<m8[ns]")
-t8_010924     = np.array([4.98e12]).astype("<m8[ns]")
-idx_t7_010924 = ( ds_all.tfs < t7_010924 ).sum().values
-idx_t8_010924 = ( ds_all.tfs < t8_010924 ).sum().values
-ds010924_4    = ds_all.isel(flight=7, tfs=slice(idx_t7_010924, idx_t8_010924) )
-"""
 # Compute locations of the tripod at the three locations
 # -> Format : (lat, lon), set alt later
 # Date(s): 27.08.24
@@ -362,10 +305,6 @@ ds_merged["lon_tripod"] = ("flight", [
   meanloc2[1], #6 31.08.24
   meanloc3[1], #7 01.09.24 - 4 flight in one
 ])
-
-# NOTE try in the merge script first as we need the drone position as pos_retro = pos_drone
-# TODO add retro location as well
-# NOTE mostly mounted on the drone but in the experiment where all sensors were used it was placed on the ground
 
 # save to netcdf
 ds_merged.to_netcdf(
