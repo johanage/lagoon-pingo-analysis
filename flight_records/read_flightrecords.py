@@ -17,6 +17,7 @@ keys_to_save = [
   # height above ground?  altitude (above sealevel)?
   'OSD.height [m]', 'OSD.altitude [m]',                        # drone vert position
   'OSD.xSpeed [m/s]', 'OSD.ySpeed [m/s]', 'OSD.zSpeed [m/s]',  # drone velocity
+  'OSD.directionOfTravel', # direction of travel = orientation of drone -> important for correcting wind measurements 
   'WEATHER.windDirection', 'WEATHER.windSpeed [m/s]',          # wind variable estimation
   'OSD.pitch', 'OSD.roll', 'OSD.yaw',                          # orientation drone 
 ]

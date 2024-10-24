@@ -19,7 +19,7 @@ ds_flightrecords = ds_flightrecords.rename({
 })
 
 # ----- Remove short flights ----
-# NOTE should have 22 in total
+# NOTE should have 23 in total
 keepflight_idx = [int(x.values) for x in ds_flightrecords.flight_frec if x not in [15,16,21,26]]
 ds_flightrecords = ds_flightrecords.isel(flight_frec = keepflight_idx)
 
@@ -49,8 +49,6 @@ for i in range(ds_flightrecords.sizes["flight_frec"]):
     out_utm[2],
     out_utm[3],
   )
-
-# 
 
 # open aeris dataset
 fn_aeris = "aeris/svalbard_aeris_all_flights.nc"
@@ -91,7 +89,6 @@ ds_trisonica = ds_trisonica.rename({
   "flight" : "flight_tris",
 })
 
-
 # open gasfinder dataset
 fn_gasfinder = "gasfinder/svalbard_gasfinder_all_flights.nc"
 ds_gasfinder = xr.open_dataset(os.path.join(PATH, fn_gasfinder) )
@@ -127,21 +124,34 @@ ds_aeris.attrs["median_sampling_rate"]         = 1
 ds_trisonica.attrs["median_sampling_rate"]     = 0.05
 ds_gasfinder.attrs["median_sampling_rate"]     = 1
 
+# -------------------------------------------------------------------------
+#                  Computing the trisonica offset
+# -------------------------------------------------------------------------
+# -> first a rought correction usign the start time difference for first flight as offset
+ds_trisonica["Time"] = (\
+  ds_trisonica["Time"] \
+  - (ds_trisonica["Time"].dropna(dim="tfs")[0,0] - ds_flightrecords["datetime"].dropna(dim="tfs")[1,0]) \
+)
+
 # ------------- Inspection before synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
-fprev, axes_prev = plt.subplots(2,3)
+#"""
+fprev, axes_prev = plt.subplots(1,3)
 # NOTE: flight 0 for the drone was with the AltumPT camera
-[axes_prev[0,i].plot(
+[axes_prev[i].plot(
+  #ds_flightrecords.isel(flight_frec=1)["tfs"], 
   ds_flightrecords.isel(flight_frec=1)["datetime"], 
   ds_flightrecords.isel(flight_frec=1)[key], 
 ) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
 # plot common variables trisonica
-[axes_prev[1, i].plot(
+[axes_prev[i].plot(
+  #ds_trisonica.isel(flight_tris=0)["tfs"], 
   ds_trisonica.isel(flight_tris=0)["Time"], 
-  ds_trisonica.isel(flight_tris=0)[key], 
+  ds_trisonica.isel(flight_tris=0)[key],
+  alpha=0.5,
 ) for i,key in enumerate(["PI", "R0", "S"]) ]
 fprev.show()
-
+#"""
 # ------------ Synchronozing trisonica to drone ---------------------------
 # Plan:
 # 1. Use robust peak detection to determine the response when the drone is armed. i
@@ -209,26 +219,30 @@ out_roll             = overlay_timeseries(
   offset_coarse = out_windspeed[0].values,
 )
 # ------------- Inspection after synchronizing trisonica to drone ------------
-# plot the common variables drone: pitch and roll of the drone, wind speed
 f, axes = plt.subplots(1,3)
-# plot all common variables to check if offset is plausible
+# plot the common variables drone: pitch and roll of the drone, wind speed
 offset_trisonica = out_windspeed[0]
-offset_xcorrmax  = np.median(
-  [x.astype(float).values*1e-9 for x in [
-    out_pitch[1],
-    out_roll[1],
-    out_windspeed[1]
-  ]]
-) # out_windspeed[1]
-# Convert the offset to timedelta in ns
-offset_xcorrmax = (1e9*offset_xcorrmax).astype("<m8[ns]")
+offset_xcorrmax  = out_pitch[1] 
+# offset_xcorrmax = np.median(
+#  [x.astype(float).values*1e-9 for x in [
+#    out_pitch[1],
+#    out_roll[1],
+#    out_windspeed[1]
+#  ]]
+#) 
 
-# --- Correct Trisonica offset -------
+# ------------------ Correct Trisonica offset -----------------------------------
+# TODO the correlation offset is based on the magnitude of the wind speed 
+# TODO -> but the wind speed measured by Trisonica does not take the drone movement into account
+# TODO -> therefore
 # -> both tfs and timestamp
 ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica - offset_xcorrmax
 breakpoint()
-ds_trisonica["Time"] = ds_trisonica["Time"] + offset_trisonica - offset_xcorrmax
-
+ds_trisonica["Time"] = (\
+  ds_trisonica["Time"] \
+  #- (ds_trisonica["Time"].dropna(dim="tfs")[0,0] - ds_flightrecords["datetime"].dropna(dim="tfs")[1,0]) \
+  + offset_trisonica - offset_xcorrmax # after setting algning first nonan times
+)
 
 # NOTE: flight 0 for the drone was with the AltumPT camera
 palette1 = ["#ff5733", "#33dbff", "#75ff33"]
@@ -250,20 +264,56 @@ palette2 = ["#ff1733", "#331bff", "#499f20"]
   label = key,
   color = palette1[i],
 ) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
-
-masknan = ~ds_flightrecords["OSD.pitch"].isel(flight_frec=1).isnull()
-[ax.set_xlim(0,ds_flightrecords["tfs"][masknan][-1]) for ax in axes.flatten()]
 f.legend()
 f.show()
+breakpoint()
 
-# ------ Synchronise Aeris MIRA Strato with the drone flight records ------------
+# --------------- Split the Trisonica dataset -------------------------
+# -> start with plotting all : in total 11 flights from raw log
+# --> one flight each time the trisonica was turned on and off
+itris_flights      = [0, 2, 2, 3, 3,  6,  6,  7,  7,  8,  8,  9,  9]
+idrone_trisflights = [1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22]
+# Explanation:
+# 0: 2x flights 26.08.24
+# 2: 2x flights 28.08.24, 1st half, should be drone flights 4, 5
+# 3: 2x flights 28.08.24, 2nd half, should be drone flights 6, 7
+# 6: 2x flights 30.08.24, 1st half, should be drone flights 11,12
+# 7: 2x flights 30.08.24, 2nd half, should be drone flights 13,14
+# 8: 2x flights 01.09.24, 1st half, should be drone flights 19,20
+# 9: 2x flights 01.09.24, 2nd half, should be drone flights 21,22
+itirs_noflight = [1,4,5,10]
+# -> logs between 2-10 min : might be useful for more temporal information
+
+# ---- Plot the time series of trisonica and drone, e.g. a common variable
+fig, ax = plt.subplots(1,1)
+for itris, ifr in zip(itris_flights, idrone_trisflights):
+  ax.plot(
+    ds_flightrecords.isel(flight_frec=ifr)["datetime"],
+    #ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windSpeed [m_s]"],
+    #ds_flightrecords.isel(flight_frec=ifr)["OSD.ySpeed [m_s]"],
+    ds_flightrecords.isel(flight_frec=ifr)["OSD.directionOfTravel"],
+    color = "blue",
+  )
+  ax.plot(
+    ds_trisonica.isel(flight_tris=itris)["Time"],
+    #ds_trisonica.isel(flight_tris=itris)["S"].rolling(tfs=40).mean(),
+    #ds_trisonica.isel(flight_tris=itris)["V"].rolling(tfs=40).mean(),
+    ds_trisonica.isel(flight_tris=itris)["D"].rolling(tfs=40).mean(),
+    color = "red",
+    alpha = 0.5,
+  )
+breakpoint()
+# ----------------------------------------------------------------------------
+# ------ Synchronise Aeris MIRA Strato with the drone flight records ---------
+# ----------------------------------------------------------------------------
+# -> the aeris sensor starts logging when the drone power is turned on
 # swapdims from index to time from start (tfs)
 offset_aeris_coarse = (
     ds_aeris["Time Stamp"].isel(flight_aeris=0)[0] \
     - \
     ds_flightrecords["datetime"].isel(flight_frec=1)[0]
 )
-# the aeris sensor starts logging when the drone power is turned on
+
 # NOTE i.e. befor the drone is armed and the flight record starts
 ds_aeris["tfs"] = ds_aeris["tfs"] - abs(offset_aeris_coarse)
 
@@ -295,18 +345,61 @@ ds_aeris["tfs"] = ds_aeris["tfs"] - np.mean([out_lat[1].values, out_lon[1].value
 ds_aeris["Time Stamp"] = ds_aeris["Time Stamp"] - np.mean([out_lat[1].values, out_lon[1].values])
 
 # Plot the location of the aeris sensor against the location of the drone
-fig, ax = plt.subplots(1,1)
-ax.plot(
-  ds_aeris.isel(flight_aeris=4)["Time Stamp"],
-  ds_aeris.isel(flight_aeris=4)["Latitude"],
-)  
-[ax.plot(
-  ds_flightrecords.isel(flight_frec=i)["datetime"],
-  ds_flightrecords.isel(flight_frec=i)["OSD.latitude"],
-) for i in (19,20,21,22)]
-fig.show()
-breakpoint()
+def plot_aeris_drone_pos(ifr, ia):
+  # Flight 2 (starting from 1)
+  fig, ax = plt.subplots(1,1)
+  ax.plot(
+    ds_aeris.isel(flight_aeris=ia)["Time Stamp"],
+    ds_aeris.isel(flight_aeris=ia)["Latitude"],
+  )  
+  [ax.plot(
+    ds_flightrecords.isel(flight_frec=i)["datetime"],
+    ds_flightrecords.isel(flight_frec=i)["OSD.latitude"],
+  ) for i in ifr]
+  fig.show()
+#plot_aeris_drone_pos(ifr=(1,), ia=0)
+#plot_aeris_drone_pos(ifr=(4, 5, 6, 7), ia=1)
+#plot_aeris_drone_pos(ifr=(11, 12, 13, 14), ia=2)
+# Here the drone has landed
+# -> determined by the closeness in time
+# -> check if usable for temporal statistics
+#plot_aeris_drone_pos(ifr=(14,), ia=3) 
+#plot_aeris_drone_pos(ifr=(19,20,21,22), ia=4)
 
+# Split aeris DSs and append to list
+aeris_splits = []
+def aeris_sel_timewindow(
+  da      : xr.DataArray, 
+  tda     : xr.DataArray,
+  timekey : str  = "Time Stamp",
+) -> xr.DataArray:
+  # gen time bounds
+  tleft = tda[0]
+  tright = tda[-1]
+  # Based on masking according to timewindow
+  mask = (da[timekey] >= tleft) & (da[timekey] <= tright)
+  # select the timewindow based on timestamps
+  # NOTE this shifts the global tfs coordinate
+  dasel = da.isel(tfs = mask.values)
+  # --> shift the tfs coordinate back s.t. 0th coord is at 0 ns
+  dasel["tfs"] = dasel["tfs"] - dasel["tfs"][0]
+  return dasel
+
+# iterate through all splits
+for ifr, ia in zip(
+  [1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22],
+  [0, 1, 1, 1, 1,  2,  2,  2,  2,  4,  4,  4,  4]
+):
+  aeris_splits.append( aeris_sel_timewindow(
+    da  = ds_aeris.isel(flight_aeris=ia),
+    tda = ds_flightrecords.isel(flight_frec=ifr)["datetime"].dropna(dim="tfs"),
+  ))
+  # Sanity check split and align
+  #aeris_splits[-1]["Latitude"].plot(); ds_flightrecords.isel(flight_frec=ifr)["OSD.latitude"].plot(); plt.show()
+
+# Merge the newly split aeris dataset
+ds_aeris = xr.concat(aeris_splits, dim="flight_aeris"); del aeris_splits;
+breakpoint()
 
 # Plot the grouped methane concentration
 fig, ax = plt.subplots(1,1)
@@ -346,14 +439,13 @@ for j,i in zip(idx_gasfinder, idx_fr_gasfinder):
    (ds_flightrecords["OSD.height [m]"][i], 1.5)
   )
 
-# Fit an AR-model to get a "smoother" output
-from statsmodels.tsa.ar_model import AutoReg
+# --- Plotting rolling average of the methane concentration ---
+# -> to inspect correlation
 mask_lightlevel = (ds_gasfinder.isel(flight_gasf=2)["light_level"] > 2000) \
   & (ds_gasfinder.isel(flight_gasf=2)["light_level"] < 12000)
 c_CH4_masked = ds_gasfinder.isel(flight_gasf=2)["gas_concentration"][mask_lightlevel].dropna(dim="tfs").to_dataframe()
 
-# --- Plotting rolling average of the methane concentration ---
-# -> to inspect correlation
+# make plot
 fig, ax = plt.subplots(
   3,3, 
   #sharex=True, sharey=True
@@ -387,23 +479,7 @@ legend_elements = [
 ]
 fig.legend(handles=legend_elements, loc="upper right")
 fig.show()
-"""
-mod = AutoReg(
-  c_CH4_masked, 
-  lags  = 4, 
-  #trend = "t"
-)
-# fit the model and plot
-res = mod.fit()
-fig = res.plot_predict(0,c_CH4_masked.size)
-ax = fig.gca()
-c_CH4_AR = ax.get_lines()[0].get_ydata()[1:]
-ax.lines[0].remove()
-ax.plot(c_CH4_masked.index, c_CH4_AR )
-ax.plot(c_CH4_masked.index, c_CH4_masked.values )
-fig.show()
-"""
-breakpoint()
+
 # Sanity check plot
 # -> use flight_gasf = 1 <--> flight_frec=3 because it is already quite aligned
 fig, ax = plt.subplots(1,2)
