@@ -286,23 +286,124 @@ itirs_noflight = [1,4,5,10]
 
 # ---- Plot the time series of trisonica and drone, e.g. a common variable
 fig, ax = plt.subplots(1,1)
+window_size = 20
 for itris, ifr in zip(itris_flights, idrone_trisflights):
   ax.plot(
     ds_flightrecords.isel(flight_frec=ifr)["datetime"],
     #ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windSpeed [m_s]"],
     #ds_flightrecords.isel(flight_frec=ifr)["OSD.ySpeed [m_s]"],
-    ds_flightrecords.isel(flight_frec=ifr)["OSD.directionOfTravel"],
+    #ds_flightrecords.isel(flight_frec=ifr)["OSD.directionOfTravel"],
+    ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"].rolling(tfs=window_size).mean(),
     color = "blue",
   )
   ax.plot(
     ds_trisonica.isel(flight_tris=itris)["Time"],
     #ds_trisonica.isel(flight_tris=itris)["S"].rolling(tfs=40).mean(),
     #ds_trisonica.isel(flight_tris=itris)["V"].rolling(tfs=40).mean(),
-    ds_trisonica.isel(flight_tris=itris)["D"].rolling(tfs=40).mean(),
+    #ds_trisonica.isel(flight_tris=itris)["D"].rolling(tfs=40).mean(),
+    ds_trisonica.isel(flight_tris=itris)["PI"].rolling(tfs=2*window_size).mean(),
     color = "red",
     alpha = 0.5,
   )
+trisonica_split_datetimes = [pd.to_datetime(x, dayfirst=True) for x in (
+  # give start and end times in datetime format for each split
+  "28.08.24 15:53:30.00", "28.08.24 16:12:00.00", # 1
+  "28.08.24 16:13:00.00", "28.08.24 16:32:10.00", # 2
+  "28.08.24 16:38:30.00", "28.08.24 17:02:30.00", # 3
+  "28.08.24 17:04:00.00", "28.08.24 17:22:50.00", # 4
+  # 30.08.24
+  "30.08.24 14:18:30.00", "30.08.24 14:39:10.00", # 5
+  "30.08.24 14:41:05.00", "30.08.24 15:06:30.00", # 6
+  "30.08.24 15:12:00.00", "30.08.24 15:38:00.00", # 7
+  "30.08.24 15:40:00.00", "30.08.24 16:05:00.00", # 8
+  # 01.09.24
+  "01.09.24 12:35:00.00", "01.09.24 12:57:00.00", # 9
+  "01.09.24 12:58:00.00", "01.09.24 13:22:10.00", # 10
+  "01.09.24 13:23:00.00", "01.09.24 13:45:00.00", # 11
+  "01.09.24 13:46:30.00", "01.09.24 14:16:00.00", # 12
+)] 
+ax.vlines(trisonica_split_datetimes, ymin = -15, ymax = 10, color="black", ls="dashed")
 breakpoint()
+
+# iterate through all splits
+trisonica_splits = []
+# add the first flight outside the loop
+trisonica_splits.append(ds_trisonica.isel(
+    flight_tris=0, tfs=ds_trisonica.isel(flight_tris=0).tfs>=0
+))
+gbins_trisonica = ds_trisonica.groupby_bins("Time", trisonica_split_datetimes)
+# define a leftover list for temporal statistics when drone i not armed but trisonica still logs
+trisonica_leftovers = []
+dtris = [v for v in ds_trisonica.sizes.values()]
+def sel_gbins_window(ds, gbins, key, shape, flightkey="flight_tris", timekey="tfs"):
+  """
+  -> Assumes 2D shape (flight, time)
+  -> Made for splitting data arrays for defined timestamp window
+  """
+  idx_flat   = gbins.groups[key]
+  idx_flight = np.floor(np.array(gbins.groups[key]) / (shape[0]*shape[1]) * shape[0])
+  idx_tfs    = idx_flat - idx_flight * shape[1]
+  idx_flight = idx_flight.astype(int)
+  idx_tfs    = idx_tfs.astype(int)
+  # degenerate keys not allowed so stores last tfs index at correct flight index
+  dict_end   = dict(zip(idx_flight, idx_tfs))
+  # -> for start indices have to reverse the zipping
+  dict_start = dict(zip(idx_flight[::-1], idx_tfs[::-1])) 
+  windows = []
+  tlast = np.array([0]).astype("<m8[ns]")
+  for fidx in dict_end.keys():
+    dsw = ds.isel({
+      flightkey : fidx, 
+      timekey   : slice(dict_start[fidx], dict_end[fidx]),
+    })
+    # TODO add tfs endpoint from prev ds to next tfs start point
+    windows.append(dsw)
+    dsw[timekey] = dsw[timekey] - dsw[timekey][0] + tlast
+    tlast = dsw[timekey][-1]
+  ds_window = xr.concat(windows, dim=timekey)
+  return ds_window
+
+from math import prod
+for i, key in enumerate([k for k in gbins_trisonica.groups.keys()]):
+  # NOTE only even indices is flights and odd correspond to time between flights
+  if not i%2: # TODO check if this is not adding the correct flights
+    print(i)
+    # compute the flight and tfs index from the flattened index in the gbin
+    #idx_flat = gbins_trisonica.groups[key]
+    #idx_flight = np.floor(np.array(gbins_trisonica.groups[key]) / (dtris[0]*dtris[1]) * dtris[0])
+    #idx_tfs = idx_flat - idx_flight * dtris[1]
+    #trisonica_window = ds_trisonica.isel(flight_tris=idx_flight.astype(int), tfs=idx_tfs.astype(int))
+    trisonica_window = sel_gbins_window(
+      ds    = ds_trisonica, 
+      gbins = gbins_trisonica, 
+      key   = key, 
+      shape = dtris
+    )
+    trisonica_splits.append( trisonica_window )
+breakpoint()
+# TODO find the duplicates to confirm what you are loosing by dropping duplicates
+# TODO only have 12 flights in trisonica_splits, find the missing flight
+# TODO trisonica: merge into new dataset containing the rough duration of the flights
+# TODO save the intermediate time series as these (can) contain valuable temporal statistics
+
+# ------ Try to visualise the wind direction as a vector at drone positions -----
+# NOTE this only works if the datasets are synched wrt. tfs as domain!!
+domain1   = ds_flightrecords.isel(flight_frec=1).tfs
+easting1  = ds_flightrecords.isel(flight_frec=1)["UTM.easting"]
+northing1 = ds_flightrecords.isel(flight_frec=1)["UTM.northing"]
+wd1 = ds_trisonica.isel(flight_tris=0)["D"].interp_like(domain1)
+u1  = ds_trisonica.isel(flight_tris=0)["U"].interp_like(domain1)
+v1  = ds_trisonica.isel(flight_tris=0)["V"].interp_like(domain1)
+fig, ax = plt.subplots(1,1)
+#ax.scatter(easting1, northing1, c=domain1)
+ax.quiver(easting1, northing1, u1, v1, domain1.values.astype(float), 
+          #angles="xy", 
+          angles=wd1, 
+          scale=150,
+)
+fig.show()
+breakpoint()
+
 # ----------------------------------------------------------------------------
 # ------ Synchronise Aeris MIRA Strato with the drone flight records ---------
 # ----------------------------------------------------------------------------
@@ -398,8 +499,8 @@ for ifr, ia in zip(
   #aeris_splits[-1]["Latitude"].plot(); ds_flightrecords.isel(flight_frec=ifr)["OSD.latitude"].plot(); plt.show()
 
 # Merge the newly split aeris dataset
-ds_aeris = xr.concat(aeris_splits, dim="flight_aeris"); del aeris_splits;
 breakpoint()
+ds_aeris = xr.concat(aeris_splits, dim="flight_aeris"); del aeris_splits;
 
 # Plot the grouped methane concentration
 fig, ax = plt.subplots(1,1)
