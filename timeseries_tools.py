@@ -5,6 +5,25 @@ import pylab
 from typing import List, Dict, Tuple
 from matplotlib import pyplot as plt
 
+# TODO make dummy test case to test the synhcronization code
+# ---- Dummy example with trigonometric functions to test offset computation
+
+"""
+dummy1 = xr.DataArray( 
+  np.sin(np.linspace(0,2*np.pi,1000)),
+  coords = {"tfs" : np.linspace(0,2*np.pi,1000)},
+)
+dummy2 = xr.DataArray(
+  np.sin(np.linspace(0,2*np.pi,100)+ 0.7*np.pi), 
+  coords = {"tfs" : np.linspace(0,2*np.pi,100)},  
+)
+out_dummy = overlay_timeseries(
+  da1 = dummy1,
+  da2 = dummy2,
+  offset_coarse = 0,
+)
+"""
+
 def thresholding_algo(
   y         : np.array, 
   lag       : int, 
@@ -43,6 +62,15 @@ def thresholding_algo(
               avgFilter = np.asarray(avgFilter),
               stdFilter = np.asarray(stdFilter))
 
+# ------------ Synchronozing trisonica to drone ---------------------------
+# Plan:
+# 1. Use robust peak detection to determine the response when the drone is armed. i
+#    NOTE: The hypothesis is that the first peak in the data is when the drone is armed, i.e. when the drone flight record start.
+# 2. Determine trisonica roughly time stamp offset by comparison of the time at the spike detection (arguably left side of spike as this is the time when the drone starts its propellers and records/log).
+# 3. Resample / interpolate the data with the highest frequency (e.g. trisonica with 20Hz sr vs. 10Hz sr for the drone)
+# 4. Estimate and apply offset by maximising the correlation between the time series now that they have the same distance between "sampled" points.
+# 5. Do for as many variables as possible to check for consistent offset.
+# ---------------------------------------------------------------------------
 
 def overlay_timeseries(
   da1           : xr.DataArray, # array to compute offset for
@@ -128,3 +156,51 @@ def overlay_timeseries(
   
   # ------------------ Fine offset corrected for --------------------------------------- #
   return (offset1, offset_xcorrmax, da1resampled_postime_nonan)
+
+
+
+def sel_gbins_window(ds, gbins, key, shape, flightkey="flight_tris", timekey="tfs"):
+  """
+  -> Assumes 2D shape (flight, time)
+  -> Made for splitting data arrays for defined timestamp window
+  """
+  idx_flat   = gbins.groups[key]
+  idx_flight = np.floor(np.array(gbins.groups[key]) / (shape[0]*shape[1]) * shape[0])
+  idx_tfs    = idx_flat - idx_flight * shape[1]
+  idx_flight = idx_flight.astype(int)
+  idx_tfs    = idx_tfs.astype(int)
+  # degenerate keys not allowed so stores last tfs index at correct flight index
+  dict_end   = dict(zip(idx_flight, idx_tfs))
+  # -> for start indices have to reverse the zipping
+  dict_start = dict(zip(idx_flight[::-1], idx_tfs[::-1]))
+  windows = []
+  tlast = np.array([0]).astype("<m8[ns]")
+  for fidx in dict_end.keys():
+    dsw = ds.isel({
+      flightkey : fidx,
+      timekey   : slice(dict_start[fidx], dict_end[fidx]),
+    })
+    # TODO add tfs endpoint from prev ds to next tfs start point
+    dsw[timekey] = dsw[timekey] - dsw[timekey][0] + tlast
+    tlast = dsw[timekey][-1]
+    windows.append(dsw)
+  ds_window = xr.concat(windows, dim=timekey)
+  return ds_window
+
+def aeris_sel_timewindow(
+  da      : xr.DataArray,
+  tda     : xr.DataArray,
+  timekey : str  = "Time Stamp",
+) -> xr.DataArray:
+  # gen time bounds
+  tleft = tda[0]
+  tright = tda[-1]
+  # Based on masking according to timewindow
+  mask = (da[timekey] >= tleft) & (da[timekey] <= tright)
+  # select the timewindow based on timestamps
+  # NOTE this shifts the global tfs coordinate
+  dasel = da.isel(tfs = mask.values)
+  # --> shift the tfs coordinate back s.t. 0th coord is at 0 ns
+  dasel["tfs"] = dasel["tfs"] - dasel["tfs"][0]
+  return dasel
+

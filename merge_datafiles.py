@@ -133,54 +133,8 @@ ds_trisonica["Time"] = (\
   - (ds_trisonica["Time"].dropna(dim="tfs")[0,0] - ds_flightrecords["datetime"].dropna(dim="tfs")[1,0]) \
 )
 
-# ------------- Inspection before synchronizing trisonica to drone ------------
-# plot the common variables drone: pitch and roll of the drone, wind speed
-#"""
-fprev, axes_prev = plt.subplots(1,3)
-# NOTE: flight 0 for the drone was with the AltumPT camera
-[axes_prev[i].plot(
-  #ds_flightrecords.isel(flight_frec=1)["tfs"], 
-  ds_flightrecords.isel(flight_frec=1)["datetime"], 
-  ds_flightrecords.isel(flight_frec=1)[key], 
-) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
-# plot common variables trisonica
-[axes_prev[i].plot(
-  #ds_trisonica.isel(flight_tris=0)["tfs"], 
-  ds_trisonica.isel(flight_tris=0)["Time"], 
-  ds_trisonica.isel(flight_tris=0)[key],
-  alpha=0.5,
-) for i,key in enumerate(["PI", "R0", "S"]) ]
-fprev.show()
-#"""
-# ------------ Synchronozing trisonica to drone ---------------------------
-# Plan:
-# 1. Use robust peak detection to determine the response when the drone is armed. i
-#    NOTE: The hypothesis is that the first peak in the data is when the drone is armed, i.e. when the drone flight record start.
-# 2. Determine trisonica roughly time stamp offset by comparison of the time at the spike detection (arguably left side of spike as this is the time when the drone starts its propellers and records/log).
-# 3. Resample / interpolate the data with the highest frequency (e.g. trisonica with 20Hz sr vs. 10Hz sr for the drone)
-# 4. Estimate and apply offset by maximising the correlation between the time series now that they have the same distance between "sampled" points.
-# 5. Do for as many variables as possible to check for consistent offset.
-# ---------------------------------------------------------------------------
-
 # ----- Solve using the general function implemented in time series tools ------
 from timeseries_tools import overlay_timeseries
-
-# ---- Dummy example with trigonometric functions to test offset computation
-"""
-dummy1 = xr.DataArray( 
-  np.sin(np.linspace(0,2*np.pi,1000)),
-  coords = {"tfs" : np.linspace(0,2*np.pi,1000)},
-)
-dummy2 = xr.DataArray(
-  np.sin(np.linspace(0,2*np.pi,100)+ 0.7*np.pi), 
-  coords = {"tfs" : np.linspace(0,2*np.pi,100)},  
-)
-out_dummy = overlay_timeseries(
-  da1 = dummy1,
-  da2 = dummy2,
-  offset_coarse = 0,
-)
-"""
 
 # -------- Compute offset based on the wind speed --------------
 Strisonica       = ds_trisonica["S"].isel(flight_tris=0); 
@@ -196,7 +150,6 @@ out_windspeed    = overlay_timeseries(
 )
 
 # ----------- Compute offsets for other variables ----------------
-
 # Pitch
 pitch_trisonica       = ds_trisonica["PI"].isel(flight_tris=0)
 pitch_trisonica.attrs = ds_trisonica.attrs
@@ -219,7 +172,6 @@ out_roll             = overlay_timeseries(
   offset_coarse = out_windspeed[0].values,
 )
 # ------------- Inspection after synchronizing trisonica to drone ------------
-f, axes = plt.subplots(1,3)
 # plot the common variables drone: pitch and roll of the drone, wind speed
 offset_trisonica = out_windspeed[0]
 offset_xcorrmax  = out_pitch[1] 
@@ -232,98 +184,20 @@ offset_xcorrmax  = out_pitch[1]
 #) 
 
 # ------------------ Correct Trisonica offset -----------------------------------
-# TODO the correlation offset is based on the magnitude of the wind speed 
-# TODO -> but the wind speed measured by Trisonica does not take the drone movement into account
-# TODO -> therefore
 # -> both tfs and timestamp
 ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica - offset_xcorrmax
-breakpoint()
 ds_trisonica["Time"] = (\
   ds_trisonica["Time"] \
   #- (ds_trisonica["Time"].dropna(dim="tfs")[0,0] - ds_flightrecords["datetime"].dropna(dim="tfs")[1,0]) \
   + offset_trisonica - offset_xcorrmax # after setting algning first nonan times
 )
 
-# NOTE: flight 0 for the drone was with the AltumPT camera
-palette1 = ["#ff5733", "#33dbff", "#75ff33"]
-palette2 = ["#ff1733", "#331bff", "#499f20"]
-# plot common variables trisonica
-[axes[i].plot(
-  #ds_trisonica.isel(flight_tris=0)["tfs"],
-  ds_trisonica.isel(flight_tris=0)["Time"],
-  ds_trisonica.isel(flight_tris=0)[key], 
-  label = key,
-  color = palette2[i],
-  alpha = 0.5,
-) for i, key in enumerate(["PI", "R0", "S"]) ]
-# plot the drone variables
-[axes[i].plot(
-  #ds_flightrecords.isel(flight_frec=1)["tfs"],
-  ds_flightrecords.isel(flight_frec=1)["datetime"],
-  ds_flightrecords.isel(flight_frec=1)[key],
-  label = key,
-  color = palette1[i],
-) for i, key in enumerate(["OSD.pitch", "OSD.roll", "WEATHER.windSpeed [m_s]"]) ]
-f.legend()
-f.show()
-breakpoint()
-
 # --------------- Split the Trisonica dataset -------------------------
-# -> start with plotting all : in total 11 flights from raw log
-# --> one flight each time the trisonica was turned on and off
-itris_flights      = [0, 2, 2, 3, 3,  6,  6,  7,  7,  8,  8,  9,  9]
-idrone_trisflights = [1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22]
-# Explanation:
-# 0: 2x flights 26.08.24
-# 2: 2x flights 28.08.24, 1st half, should be drone flights 4, 5
-# 3: 2x flights 28.08.24, 2nd half, should be drone flights 6, 7
-# 6: 2x flights 30.08.24, 1st half, should be drone flights 11,12
-# 7: 2x flights 30.08.24, 2nd half, should be drone flights 13,14
-# 8: 2x flights 01.09.24, 1st half, should be drone flights 19,20
-# 9: 2x flights 01.09.24, 2nd half, should be drone flights 21,22
-itirs_noflight = [1,4,5,10]
-# -> logs between 2-10 min : might be useful for more temporal information
-
-# ---- Plot the time series of trisonica and drone, e.g. a common variable
-fig, ax = plt.subplots(1,1)
-window_size = 20
-for itris, ifr in zip(itris_flights, idrone_trisflights):
-  ax.plot(
-    ds_flightrecords.isel(flight_frec=ifr)["datetime"],
-    #ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windSpeed [m_s]"],
-    #ds_flightrecords.isel(flight_frec=ifr)["OSD.ySpeed [m_s]"],
-    #ds_flightrecords.isel(flight_frec=ifr)["OSD.directionOfTravel"],
-    ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"].rolling(tfs=window_size).mean(),
-    color = "blue",
-  )
-  ax.plot(
-    ds_trisonica.isel(flight_tris=itris)["Time"],
-    #ds_trisonica.isel(flight_tris=itris)["S"].rolling(tfs=40).mean(),
-    #ds_trisonica.isel(flight_tris=itris)["V"].rolling(tfs=40).mean(),
-    #ds_trisonica.isel(flight_tris=itris)["D"].rolling(tfs=40).mean(),
-    ds_trisonica.isel(flight_tris=itris)["PI"].rolling(tfs=2*window_size).mean(),
-    color = "red",
-    alpha = 0.5,
-  )
-trisonica_split_datetimes = [pd.to_datetime(x, dayfirst=True) for x in (
-  # give start and end times in datetime format for each split
-  "28.08.24 15:53:30.00", "28.08.24 16:12:00.00", # 1
-  "28.08.24 16:13:00.00", "28.08.24 16:32:10.00", # 2
-  "28.08.24 16:38:30.00", "28.08.24 17:02:30.00", # 3
-  "28.08.24 17:04:00.00", "28.08.24 17:22:50.00", # 4
-  # 30.08.24
-  "30.08.24 14:18:30.00", "30.08.24 14:39:10.00", # 5
-  "30.08.24 14:41:05.00", "30.08.24 15:06:30.00", # 6
-  "30.08.24 15:12:00.00", "30.08.24 15:38:00.00", # 7
-  "30.08.24 15:40:00.00", "30.08.24 16:05:00.00", # 8
-  # 01.09.24
-  "01.09.24 12:35:00.00", "01.09.24 12:57:00.00", # 9
-  "01.09.24 12:58:00.00", "01.09.24 13:22:10.00", # 10
-  "01.09.24 13:23:00.00", "01.09.24 13:45:00.00", # 11
-  "01.09.24 13:46:30.00", "01.09.24 14:16:00.00", # 12
-)] 
-ax.vlines(trisonica_split_datetimes, ymin = -15, ymax = 10, color="black", ls="dashed")
-breakpoint()
+import config_merge as config
+itris_flights             = config.itris_flights
+idrone_trisflights        = config.idrone_trisflights
+itris_noflight            = config.itris_noflight
+trisonica_split_datetimes = config.trisonica_split_datetimes
 
 # iterate through all splits
 trisonica_splits = []
@@ -336,78 +210,10 @@ gbins_trisonica = ds_trisonica.groupby_bins("Time", trisonica_split_datetimes)
 # define a leftover list for temporal statistics when drone i not armed but trisonica still logs
 trisonica_leftovers = []
 dtris = [v for v in ds_trisonica.sizes.values()]
-def sel_gbins_window(ds, gbins, key, shape, flightkey="flight_tris", timekey="tfs"):
-  """
-  -> Assumes 2D shape (flight, time)
-  -> Made for splitting data arrays for defined timestamp window
-  """
-  idx_flat   = gbins.groups[key]
-  idx_flight = np.floor(np.array(gbins.groups[key]) / (shape[0]*shape[1]) * shape[0])
-  idx_tfs    = idx_flat - idx_flight * shape[1]
-  idx_flight = idx_flight.astype(int)
-  idx_tfs    = idx_tfs.astype(int)
-  # degenerate keys not allowed so stores last tfs index at correct flight index
-  dict_end   = dict(zip(idx_flight, idx_tfs))
-  # -> for start indices have to reverse the zipping
-  dict_start = dict(zip(idx_flight[::-1], idx_tfs[::-1])) 
-  windows = []
-  tlast = np.array([0]).astype("<m8[ns]")
-  for fidx in dict_end.keys():
-    dsw = ds.isel({
-      flightkey : fidx, 
-      timekey   : slice(dict_start[fidx], dict_end[fidx]),
-    })
-    # TODO add tfs endpoint from prev ds to next tfs start point
-    dsw[timekey] = dsw[timekey] - dsw[timekey][0] + tlast
-    tlast = dsw[timekey][-1]
-    windows.append(dsw)
-  ds_window = xr.concat(windows, dim=timekey)
-  return ds_window
+from timeseries_tools import sel_gbins_window
 
 # ----- Synchronize each trisonica flight -------------------------------------------
-def plot_trisonica_checksynch(
-  ds_flightrecords  : xr.Dataset, 
-  ds_trisonica      : xr.Dataset, 
-  ifr               : int, 
-  itr               : int,
-):
-  """
-  Plots the variables we use to synchronize the data from the 
-  Trisonica and the drone records.
-  """
-  fig, axs = plt.subplots(2,2, figsize=(15,15))
-  ax = axs.flatten()
-  # ------ Horisontal wind speeds and drone velocity -------------------------
-  ds_trisonica.isel(flight_tris=itr)["S"].plot(ax=ax[0], label="TS S $[m/s]$")
-  ds_trisonica.isel(flight_tris=itr)["U"].plot(ax=ax[0], label="TS U $[m/s]$")
-  ds_trisonica.isel(flight_tris=itr)["V"].plot(ax=ax[0], label="TS V $[m/s]$")
-  ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windSpeed [m_s]"].plot(ax=ax[0], label="D est. S $[m/s]$")
-  ds_flightrecords.isel(flight_frec=ifr)["OSD.xSpeed [m_s]"].plot(ax=ax[0], label="D.xSpeed $[m/s]$")
-  ds_flightrecords.isel(flight_frec=ifr)["OSD.ySpeed [m_s]"].plot(ax=ax[0], label="D.ySpeed $[m/s]$")
-  ((ds_flightrecords.isel(flight_frec=ifr)["OSD.xSpeed [m_s]"]**2 \
-   + \
-   ds_flightrecords.isel(flight_frec=ifr)["OSD.xSpeed [m_s]"]**2 \
-  )**0.5).plot(ax=ax[0], label="Drone hor. speed $[m/s]$")
-  # ---- Vertical wind speed and drone velocity --------------
-  ds_trisonica.isel(flight_tris=itr)["W"].plot(ax=ax[1], label="TS W $[m/s]$")
-  ds_flightrecords.isel(flight_frec=ifr)["OSD.zSpeed [m_s]"].plot(
-    ax=ax[1], label="D.zSpeed $[m/s]$"
-  )
-
-  # ---- Trisonica pressure and drone altitude ----------------
-  ds_trisonica.isel(flight_tris=itr)["P"].plot(ax=ax[2], label="TS P $[mBar]$")
-  vert_offset = 980
-  (vert_offset+ds_flightrecords.isel(flight_frec=ifr)["OSD.altitude [m]"]).plot(
-    ax=ax[2], label="%im + Drone alt. $[m]$"%vert_offset,
-  )
-  # ---- Trisonica pressure and drone altitude ----------------
-  ds_trisonica.isel(flight_tris=itr)["PI"].rolling(tfs=20).mean().plot(ax=ax[3], label="Pitch 20-roll [deg]")
-  ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"].plot(
-    ax=ax[3], label="Drone pitch [deg]$"
-  )
-  fig.legend()
-
-  return fig
+from plot_tools import plot_trisonica_checksynch
 
 # ------------ Splitting and synching trisonica dataset ----------------------------
 for i, key in enumerate([k for k in gbins_trisonica.groups.keys()]):
@@ -432,12 +238,15 @@ for i, key in enumerate([k for k in gbins_trisonica.groups.keys()]):
       da2 = pitch_drone,
       offset_coarse = np.array(0).astype("<m8[ns]"),
     )
-    plt.vlines(offset_fine, -10,10, ls="dashed", color="black")
-    pitch_trisonica.plot(label="TriSonica")
-    ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"].plot(label="Drone")
-    pitch_trisonica["tfs"] = pitch_trisonica["tfs"] - offset_fine - np.array([500], "<m8[ms]")
-    pitch_trisonica.plot(label="Corrected TriSonica"); plt.legend(); plt.show()
-    breakpoint()
+    # plot before offset correction
+    #pitch_trisonica.plot(label="TriSonica")
+    # correct the offset
+    #pitch_trisonica["tfs"] = pitch_trisonica["tfs"] - offset_fine - np.array([500], "<m8[ms]")
+    # plot offset mark and drone timeseries of pitch
+    #plt.vlines(offset_fine, -10,10, ls="dashed", color="black")
+    #ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"].plot(label="Drone")
+    #pitch_trisonica.plot(label="Corrected TriSonica")
+    #plt.legend(); plt.show()
     
     # correct for the offset
     # NOTE offset always positive because splits were defined before drone was armed (rec. starts)
@@ -445,27 +254,51 @@ for i, key in enumerate([k for k in gbins_trisonica.groups.keys()]):
     trisonica_window["tfs"] = trisonica_window["tfs"] - offset_fine - np.array([1], "<m8[s]")
     trisonica_splits.append( trisonica_window )
 
-# check duplicates before concatinating
-fig, ax = plt.subplots(1,1)
-[ax.scatter(ds["Time"][ds.indexes["tfs"].duplicated()], ds["S"][ds.indexes["tfs"].duplicated()], marker="o", label=i) for i, ds in enumerate(trisonica_splits) if ds.indexes["tfs"].duplicated().sum()
-!= 0]
-[ax.text(ds["Time"][ds.indexes["tfs"].duplicated()], ds["S"][ds.indexes["tfs"].duplicated()],"%s"%ds["Time"][ds.indexes["tfs"].duplicated()].values.astype(str)) for i, ds in enumerate(trisonica_splits) if ds.indexes["tfs"].duplicated().sum() !=0]
-fig.legend(); fig.show()
-# NOTE for some reason the logger has duplicates at HH:16:39.7***, maybe this is a time where it resets or does something particular
-# NOTE all domain duplicates were NaNs
-
 # ----- Merging the trisonica dataset --------
-ds_trisonica = xr.concat([ds.drop_duplicates(dim="tfs") for ds in trisonica_splits], dim="flight_tris"); del trisonica_splits
-for ifr, itr in zip(idrone_trisflights, range(13)):
-  fig = plot_trisonica_checksynch(ds_flightrecords, ds_trisonica, ifr, itr)
-  fig.savefig(os.path.join(
-    "/home/johanfag/Pictures/svalbard_plots/temp", 
-    "droneflight_%i_trisonicaflight_%i_checksynch.png"%( ifr, itr ),
-  ))
-  fig.show()
-  breakpoint()
+ds_trisonica = xr.concat(
+  [ds.drop_duplicates(dim="tfs") for ds in trisonica_splits], 
+  dim="flight_tris"
+)
+del trisonica_splits
 
 
+# -------- Trisonica wind speed correction --------------
+# -> Body ref. sys. (BRS) to Ground ref. sys. (GRS), i.e. N_local -> N_true
+
+# Drone BRS
+phi = ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
+xSpeed_prime = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+ySpeed_prime = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+
+# Trisonica BRS
+Uprime = ds_trisonica["U"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+Vprime = ds_trisonica["V"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+
+# Trisonica GRS
+Utrue = xr.apply_ufunc(
+  lambda u,v,phi : v*np.sin(phi) - u*np.cos(phi),
+  Uprime, Vprime, phi,
+)
+Vtrue = xr.apply_ufunc(
+  lambda u,v,phi : u*np.sin(phi) - v*np.cos(phi), 
+  Uprime, Vprime, phi
+)
+
+# Drone GRS
+xSpeed_true = xr.apply_ufunc(
+  lambda u,v,phi : v*np.sin(phi) - u*np.cos(phi),
+  xSpeed_prime, ySpeed_prime, phi,
+)
+ySpeed_true = xr.apply_ufunc(
+  lambda u,v,phi : u*np.sin(phi) - v*np.cos(phi),
+  xSpeed_prime, ySpeed_prime, phi,
+)
+
+Ucorr = Utrue - xSpeed_true
+Vcorr = Vtrue - ySpeed_true
+
+
+breakpoint()
 # ------ Sanity check: visualise the wind direction as a vector at drone positions -----
 # NOTE this only works if the datasets are synched wrt. tfs as domain!!
 domain1   = ds_flightrecords.isel(flight_frec=1).tfs
@@ -526,6 +359,8 @@ ds_aeris["tfs"] = ds_aeris["tfs"] - np.mean([out_lat[1].values, out_lon[1].value
 ds_aeris["Time Stamp"] = ds_aeris["Time Stamp"] - np.mean([out_lat[1].values, out_lon[1].values])
 
 # Plot the location of the aeris sensor against the location of the drone
+from plot_tools import plot_aeris_drone_pos
+"""
 def plot_aeris_drone_pos(ifr, ia):
   # Flight 2 (starting from 1)
   fig, ax = plt.subplots(1,1)
@@ -538,7 +373,7 @@ def plot_aeris_drone_pos(ifr, ia):
     ds_flightrecords.isel(flight_frec=i)["OSD.latitude"],
   ) for i in ifr]
   fig.show()
-
+"""
 plot_aeris_drone_pos(ifr=(1,), ia=0)
 #plot_aeris_drone_pos(ifr=(4, 5, 6, 7), ia=1)
 #plot_aeris_drone_pos(ifr=(11, 12, 13, 14), ia=2)
@@ -550,6 +385,8 @@ plot_aeris_drone_pos(ifr=(1,), ia=0)
 
 # Split aeris DSs and append to list
 aeris_splits = []
+from timeseries_tools import aeris_sel_timewindow
+"""
 def aeris_sel_timewindow(
   da      : xr.DataArray, 
   tda     : xr.DataArray,
@@ -566,7 +403,7 @@ def aeris_sel_timewindow(
   # --> shift the tfs coordinate back s.t. 0th coord is at 0 ns
   dasel["tfs"] = dasel["tfs"] - dasel["tfs"][0]
   return dasel
-
+"""
 # iterate through all splits
 for ifr, ia in zip(
   [1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22],
