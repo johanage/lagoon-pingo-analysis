@@ -1,5 +1,8 @@
 import xarray as xr
 from matplotlib import pyplot as plt
+from matplotlib.lines import Line2D
+from typing import List
+
 # ------------- Inspection before synchronizing trisonica to drone ------------
 # plot the common variables drone: pitch and roll of the drone, wind speed
 """
@@ -163,7 +166,7 @@ for ifr, itr in zip(idrone_trisflights, range(13)):
 # -----------------  Aeris plotting ----------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
 
-def plot_aeris_drone_pos(ifr, ia):
+def plot_aeris_drone_pos(ds_aeris, ds_flightrecords, ifr, ia):
   # Flight 2 (starting from 1)
   fig, ax = plt.subplots(1,1)
   ax.plot(
@@ -174,4 +177,182 @@ def plot_aeris_drone_pos(ifr, ia):
     ds_flightrecords.isel(flight_frec=i)["datetime"],
     ds_flightrecords.isel(flight_frec=i)["OSD.latitude"],
   ) for i in ifr]
+  fig.show()
+
+# Plot the grouped methane concentration
+def plot_var_grouped(
+  ds         : xr.Dataset,
+  group_bins : List,
+  group_var  : str = "Alt. (m)",
+  plot_var   : str = "CH4 (ppm)",
+) -> None:
+
+  fig, ax = plt.subplots(1,1)
+  gbins = ds.groupby_bins(group_var, [0, 5, 10, 20, 40, 80, 120])
+  ax.fill_between(
+    gbins.mean()[group_var],
+    gbins.mean()[plot_var] - gbins.std()[plot_var],
+    gbins.mean()[plot_var] + gbins.std()[plot_var],
+    alpha=0.5
+  )
+  gbins.mean()[plot_var].plot(ax=ax, color="red")
+  fig.show()
+
+# --------------------------------------------------------------------------------------------------
+# -----------------  Gasfinder plotting ------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+
+# Gasfinder plot distance between laser and retor against concentration measurements
+def plot_gasfinder_dist_retro_tripod(
+  ds_gasfinder     : xr.Dataset,
+  ds_flightrecords : xr.Dataset,
+  idx_fr_gasfinder : List,
+  idx_gasfinder    : List,
+  light_lower : int = 2000,
+  light_upper : int = 12000,
+) -> None: 
+  fig, ax = plt.subplots(3,3)
+  for i, (ifr, igf) in enumerate(zip(idx_fr_gasfinder[:-4], idx_gasfinder[:-4])):
+    ax.flatten()[i].plot(
+      ds_flightrecords.isel(flight_frec=ifr)["datetime"],
+      ds_flightrecords.isel(flight_frec=ifr)["dist_GF2tripod_retro"],
+    )
+    # make ch4 mask and var at resp. flight
+    mask_lightlevel = (ds_gasfinder.isel(flight_gasf=igf)["light_level"] > light_lower) \
+    & (ds_gasfinder.isel(flight_gasf=igf)["light_level"] < light_upper)
+    c_CH4_masked = ds_gasfinder.isel(flight_gasf=igf)["gas_concentration"][mask_lightlevel].dropna(dim="tfs").to_dataframe()
+    timestamp_masked = ds_gasfinder.isel(flight_gasf=igf)["date_time"][mask_lightlevel].dropna(dim="tfs").to_dataframe()
+    
+    # plot the gas concentration vs. the distance between the drone and the retro for all flights
+    ax.flatten()[i].plot(
+      #c_CH4_masked.to_xarray().tfs.values,#-np.array([4.3e11]).astype("<m8[ns]"), 
+      timestamp_masked,
+      c_CH4_masked.to_xarray().rolling(tfs=20).mean()["gas_concentration"],
+      ls = "",
+      marker = ".",
+    )
+    #c_CH4_masked.to_xarray().coarsen(tfs=20, boundary="pad").mean()["gas_concentration"].plot(ax=ax.flatten()[i])
+    ax.flatten()[i].set_title(" GF2 flight %i"%igf, fontsize="large")
+
+
+
+  legend_elements = [
+    Line2D([0], [0], color='b', lw=4, label='Dist. retro-tripod'),
+    Line2D([0], [0], color="w", marker='o', markerfacecolor="orange", ms=5, label='20 roll. avg. int_CH4 [ppm * m]'),
+    Line2D([0], [0], color='g', label='20 block avg. int_CH4 [ppm * m]'),
+  ]
+  fig.legend(handles=legend_elements, loc="upper right")
+  fig.show()
+
+
+# Sanity check plot
+# -> use flight_gasf = 1 <--> flight_frec=3 because it is already quite aligned
+def plot_gasfinder_conc_drone_alt(
+  ds_gasfinder     : xr.Dataset,
+  ds_flightrecords : xr.Dataset,
+  light_lower      : int = 2000,
+  light_upper      : int = 12000,
+  igf              : int = 1,
+  ifr              : int = 3,
+) -> None:
+  fig, ax = plt.subplots(1,2)
+  ax[0].scatter(
+    ds_gasfinder.isel(flight_gasf=igf)["UTM.easting_tripod"],
+    ds_gasfinder.isel(flight_gasf=igf)["UTM.northing_tripod"],
+    marker = "X",
+    color  = "red",
+  )
+  gf = ds_gasfinder.isel(flight_gasf=igf)
+  mask_lightlevel = (gf["light_level"] > light_lower) \
+    & (gf["light_level"] < light_upper)
+  fr_interp = ds_flightrecords.isel(flight_frec=ifr).interp_like(gf.tfs[mask_lightlevel])
+  ax[1].scatter(
+    ds_flightrecords.isel(flight_frec=ifr)["UTM.easting"],
+    ds_flightrecords.isel(flight_frec=ifr)["UTM.northing"],
+    c=ds_flightrecords.isel(flight_frec=ifr)["OSD.altitude [m]"],
+    cmap="cividis",
+    marker="*",
+  )
+  ax[0].scatter(
+    fr_interp["UTM.easting"],
+    fr_interp["UTM.northing"],
+    c=gf["gas_concentration"][mask_lightlevel],
+    cmap="coolwarm",
+    marker="^",
+  )
+  fig.colorbar(mappable=ax[0].collections[1])
+  fig.colorbar(mappable=ax[1].collections[0])
+  legend_elements = [
+    Line2D([0], [0], color="w", marker='X', markerfacecolor="red", ms=5, label='Pos. UTM tripod'),
+    Line2D([0], [0], color="w", marker='^', markerfacecolor="grey", ms=5, label='Pos. measured CH4 [ppm*m]'),
+  ]
+  fig.legend(handles=legend_elements, loc="upper right")
+  fig.show()
+
+
+# --- Plot gasfinder flight 9 where all sensors were usedd
+# -> check if can be used for synch by comparing aeris with gasfinder
+def compare_gasfinder_aeris(
+  ds_gasfinder     : xr.Dataset,
+  ds_aeris         : xr.Dataset,
+  ds_flightrecords : xr.Dataset,
+  igf              : int,
+  ifr              : int,
+  ia               : int,
+  light_lower      : int = 2000,
+  light_upper      : int = 12000,
+) -> None:
+  fig, ax = plt.subplots(1,3)
+  # First row spatial plotting with colorcoded
+  # 1. gas concentration
+  # 2. drone altitude
+  ax[0].scatter(
+    ds_gasfinder.isel(flight_gasf=igf)["UTM.easting_tripod"],
+    ds_gasfinder.isel(flight_gasf=igf)["UTM.northing_tripod"],
+    marker = "X",
+    color  = "red",
+  )
+  gf = ds_gasfinder.isel(flight_gasf=igf)
+  mask_lightlevel = (gf["light_level"] > light_lower) \
+    & (gf["light_level"] < light_upper)
+  fr_interp = ds_flightrecords.isel(flight_frec=ifr).interp_like(gf.tfs[mask_lightlevel])
+  # scatterplot of pos and gasfinder line integrated concentration
+  ax[0].scatter(
+    fr_interp["UTM.easting"],
+    fr_interp["UTM.northing"],
+    c = gf["gas_concentration"][mask_lightlevel],
+    cmap="coolwarm",
+    marker="^",
+  )
+  # scatterplot of drone pos and altitude 
+  ax[1].scatter(
+    ds_flightrecords.isel(flight_frec=ifr)["UTM.easting"],
+    ds_flightrecords.isel(flight_frec=ifr)["UTM.northing"],
+    c=ds_flightrecords.isel(flight_frec=ifr)["OSD.altitude [m]"],
+    cmap="cividis",
+    marker="*",
+  )
+
+  # Second corresponding timeseries
+  dsa = ds_aeris.isel(flight_aeris = ia)
+  drone_interp = ds_flightrecords.isel(flight_frec = ifr).interp_like(dsa.tfs)
+  ax[2].scatter(
+    drone_interp["UTM.easting"],
+    drone_interp["UTM.northing"],
+    c = dsa["CH4 (ppm)"],
+    cmap="coolwarm",
+    marker="^",
+  )
+  # colorbar for the first row
+  fig.colorbar(mappable=ax[0].collections[1])
+  fig.colorbar(mappable=ax[1].collections[0])
+  fig.colorbar(mappable=ax[2].collections[0])
+
+  # Define legends
+  legend_elements = [
+    # First row
+    Line2D([0], [0], color="w", marker='X', markerfacecolor="red", ms=5, label='Pos. UTM tripod'),
+    Line2D([0], [0], color="w", marker='^', markerfacecolor="grey", ms=5, label='Pos. measured CH4 [ppm*m]'),
+  ]
+  fig.legend(handles=legend_elements, loc="upper right")
   fig.show()
