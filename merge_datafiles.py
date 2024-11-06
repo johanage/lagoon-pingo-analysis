@@ -250,7 +250,7 @@ for i, key in enumerate([k for k in gbins_trisonica.groups.keys()]):
     #plt.legend(); plt.show()
     
     # correct for the offset
-    # NOTE offset always positive because splits were defined before drone was armed (rec. starts)
+    # NOTE offset alwys positive because splits were defined before drone was armed (rec. starts)
     # NOTE subtracting 1s additionally becuase we used 20 timeframes rolling avg. to compute offset
     trisonica_window["tfs"] = trisonica_window["tfs"] - offset_fine - np.array([1], "<m8[s]")
     trisonica_splits.append( trisonica_window )
@@ -267,25 +267,29 @@ del trisonica_splits
 # -> Body ref. sys. (BRS) to Ground ref. sys. (GRS), i.e. N_local -> N_true
 
 # Drone BRS
-phi = ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
-xSpeed_prime = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
-ySpeed_prime = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+# NOTE phi is the angle wrt true north and in radians
+phi = ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)/360*2*np.pi
+xSpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+ySpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
 
 # Trisonica BRS
 Uprime = ds_trisonica["U"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Vprime = ds_trisonica["V"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+Sprime = ds_trisonica["S"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+
 
 # Trisonica GRS
 Utrue = xr.apply_ufunc(
-  lambda u,v,phi : v*np.sin(phi) - u*np.cos(phi),
+  lambda u,v,phi : u*np.cos(phi) + v*np.sin(phi),
   Uprime, Vprime, phi,
 )
 Vtrue = xr.apply_ufunc(
-  lambda u,v,phi : u*np.sin(phi) - v*np.cos(phi), 
+  lambda u,v,phi : u*np.sin(phi) + v*np.cos(phi), 
   Uprime, Vprime, phi
 )
 
-# Drone GRS
+# Inspection of raw drone x- and ySpeed shows that it is already GRS
+"""
 xSpeed_true = xr.apply_ufunc(
   lambda u,v,phi : v*np.sin(phi) - u*np.cos(phi),
   xSpeed_prime, ySpeed_prime, phi,
@@ -294,28 +298,25 @@ ySpeed_true = xr.apply_ufunc(
   lambda u,v,phi : u*np.sin(phi) - v*np.cos(phi),
   xSpeed_prime, ySpeed_prime, phi,
 )
+"""
 
-Ucorr = Utrue - xSpeed_true
-Vcorr = Vtrue - ySpeed_true
+Ucorr = Utrue + xSpeed
+Vcorr = Vtrue + ySpeed
 
-# check against MET's historical database Frost
-import requests
-# Frost api client ID
-client_id = "ede9e306-2981-43ed-a3a9-b9e897e6d1d9"
-# Define endpoint and parameters
-endpoint = 'https://frost.met.no/observations/v0.jsonld'
-parameters = {
-    # get from adventdalen source
-    'sources': '',
-    # T, precipitation amount, wind speed and direction
-    'elements': 'mean(air_temperature P1D),sum(precipitation_amount P1D),mean(wind_speed P1D), mean(wind_direction P1D)',
-    'referencetime': '2024-08-26/2024-09-01',
-}
-# Issue an HTTP GET request
-r = requests.get(endpoint, parameters, auth=(client_id,''))
-# Extract JSON data
-json = r.json()
+Strue = xr.apply_ufunc(
+  lambda s, phi, udrone, vdrone : ((s*np.sin(phi) + udrone)**2 + (s*np.cos(phi) + vdrone)**2)**.5,
+  Sprime, phi, ySpeed, xSpeed,
+)
+Utrue.isel(flight_frec=0).plot(label="Utrue")
+Vtrue.isel(flight_frec=0).plot(label="Vtrue")
+ds_trisonica["S"].isel(flight_tris=0).plot(label="Stris")
+Strue.isel(flight_frec=0).rolling(tfs=20).mean().plot(label="Scorr20mean")
+plt.legend()
+plt.show()
+
 breakpoint()
+# TODO compare the windspeed directions with MET's historical data from the Frost API
+
 # ------ Sanity check: visualise the wind direction as a vector at drone positions -----
 # NOTE this only works if the datasets are synched wrt. tfs as domain!!
 domain1   = ds_flightrecords.isel(flight_frec=1).tfs
@@ -458,7 +459,6 @@ plot_gasfinder_conc_drone_alt(
   igf = 1, # index gasfinder
   ifr = 3, # index flightrecords
 )
-breakpoint()
 
 # --- Plot gasfinder flight 9 where all sensors were used
 # -> check if can be used for synch by comparing aeris with gasfinder
@@ -468,58 +468,12 @@ for igf, ifr, ia in zip([9,9,9,9], [19,20,21,22], [9,10,11,12]):
     ds_gasfinder,
     ds_aeris,
     ds_flightrecords,
+    ds_trisonica,
     igf,
     ifr,
     ia,
   )
-"""
-  fig, ax = plt.subplots(2,2)
-  # First row spatial plotting with colorcoded
-  # 1. gas concentration
-  # 2. drone altitude
-  ax[0,0].scatter(
-    ds_gasfinder.isel(flight_gasf=igf)["UTM.easting_tripod"],
-    ds_gasfinder.isel(flight_gasf=igf)["UTM.northing_tripod"],
-    marker = "X",
-    color  = "red",
-  )
-  gf = ds_gasfinder.isel(flight_gasf=igf)
-  mask_lightlevel = (gf["light_level"] > 2000) \
-    & (gf["light_level"] < 12000)
-  fr_interp = ds_flightrecords.isel(flight_frec=ifr).interp_like(gf.tfs[mask_lightlevel])
-  ax[0,1].scatter(
-    ds_flightrecords.isel(flight_frec=ifr)["UTM.easting"],
-    ds_flightrecords.isel(flight_frec=ifr)["UTM.northing"],
-    c=ds_flightrecords.isel(flight_frec=ifr)["OSD.altitude [m]"],
-    cmap="cividis",
-    marker="*",
-  )
-  ax[0,0].scatter(
-    fr_interp["UTM.easting"],
-    fr_interp["UTM.northing"],
-    c=gf["gas_concentration"][mask_lightlevel],
-    cmap="coolwarm",
-    marker="^",
-  )
-  # colorbar for the first row
-  fig.colorbar(mappable=ax[0,0].collections[1])
-  fig.colorbar(mappable=ax[0,1].collections[0])
-  
-  # Second corresponding timeseries
-  #aeris_interp = ds_aeris.isel(flight=4)
-  #ax[1,0].plot(
-    
 
-  # Define legends
-  legend_elements = [
-    # First row
-    Line2D([0], [0], color="w", marker='X', markerfacecolor="red", ms=5, label='Pos. UTM tripod'),
-    Line2D([0], [0], color="w", marker='^', markerfacecolor="grey", ms=5, label='Pos. measured CH4 [ppm*m]'),
-    # Second row
-  ]
-  fig.legend(handles=legend_elements, loc="upper right")
-  fig.show()
-"""
 breakpoint()
 # Interpolating usen tfs as domain between gasfinder and drone records
 ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 0}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
