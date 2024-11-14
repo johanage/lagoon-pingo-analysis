@@ -78,6 +78,22 @@ for itris, ifr in zip(itris_flights, idrone_trisflights):
 ax.vlines(trisonica_split_datetimes, ymin = -15, ymax = 10, color="black", ls="dashed")
 fig.show()"""
 
+
+
+# --------------------------------------------------------------------------------------------------
+# -----------------  Drone plotting ----------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+def compare_gradvel_dronevel(
+  ds_flightrecords : xr.Dataset,
+  ifr              : int,
+  keys             : List = ["OSD.xSpeed [m_s]", "OSD.ySpeed [m_s]", "vx_computed", "vy_computed"], 
+  labels           : List = ["vd_x", "vd_y", "vc_x", "vc_y"],
+) -> None:
+
+  [ds_flightrecords[key].isel(flight_frec=ifr).plot(label=l) for key,l in zip(keys,labels) ]
+  plt.legend()
+  plt.show()
+
 # --------------------------------------------------------------------------------------------------
 # -----------------  Trisonica plotting ------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------

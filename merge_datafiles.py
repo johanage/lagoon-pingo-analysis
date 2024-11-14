@@ -51,6 +51,34 @@ for i in range(ds_flightrecords.sizes["flight_frec"]):
     out_utm[3],
   )
 
+# compute x and y speed from UTM coordinates and dt
+ds_flightrecords["vx_computed"] = xr.full_like(ds_flightrecords["OSD.xSpeed [m_s]"], np.nan)
+ds_flightrecords["vy_computed"] = xr.full_like(ds_flightrecords["OSD.xSpeed [m_s]"], np.nan)
+def fvelocity(
+  r : xr.DataArray, 
+  t : xr.DataArray,
+) -> xr.DataArray:
+  dr = r[:,1:] - r[:,:-1]
+  #dt = (t[1:] - t[:-1]).astype(np.float64)*1e-9 # get dt in ns
+  dt = (t[:,1:] - t[:,:-1]).astype(np.float64)*1e-9 # get dt in ns
+  return dr / dt # return vel. in m/s
+
+# include in the dataset
+ds_flightrecords["vx_computed"][:,:-1] = fvelocity(
+  ds_flightrecords["UTM.easting"].to_numpy(),
+  #ds_flightrecords["tfs"].to_numpy(),
+  ds_flightrecords["datetime"].to_numpy(),
+)
+ds_flightrecords["vy_computed"][:, :-1] = fvelocity(
+  ds_flightrecords["UTM.northing"].to_numpy(),
+  #ds_flightrecords["tfs"].to_numpy(),
+  ds_flightrecords["datetime"].to_numpy(),
+)
+
+from plot_tools import compare_gradvel_dronevel
+compare_gradvel_dronevel(ds_flightrecords, 1)
+breakpoint()
+
 # open aeris dataset
 fn_aeris = "aeris/svalbard_aeris_all_flights.nc"
 ds_aeris = xr.open_dataset(os.path.join(PATH, fn_aeris) )
@@ -193,7 +221,15 @@ ds_trisonica["Time"] = (\
   + offset_trisonica - offset_xcorrmax # after setting algning first nonan times
 )
 
+
+# --------------------------------------------------------------------
+# ------------ Offset correction STOP --------------------------------
+# --------------------------------------------------------------------
+
+# --------------------------------------------------------------------
 # --------------- Split the Trisonica dataset -------------------------
+# --------------------------------------------------------------------
+"""
 import config_merge as config
 itris_flights             = config.itris_flights
 idrone_trisflights        = config.idrone_trisflights
@@ -261,16 +297,23 @@ ds_trisonica = xr.concat(
   dim="flight_tris"
 )
 del trisonica_splits
-
+# TODO make above synch and split loop to a function and move to time series tools script
+ds_trisonica.to_netcdf(os.path.join(PATH, "trisonica", "svalbard_trisonica_corrected_split_flights.nc"))
+"""
+breakpoint()
+# Open Trisonica data from the last split and offset correction 
+#ds_trisonica = xr.open_dataset(os.path.join(PATH, "trisonica", "svalbard_trisonica_corrected_split_flights.nc"))
 
 # -------- Trisonica wind speed correction --------------
 # -> Body ref. sys. (BRS) to Ground ref. sys. (GRS), i.e. N_local -> N_true
 
 # Drone BRS
 # NOTE phi is the angle wrt true north and in radians
-phi = ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)/360*2*np.pi
-xSpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
-ySpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+phi    = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
+#xSpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+xSpeed = ds_flightrecords["vy_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
+#ySpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+ySpeed = ds_flightrecords["vx_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
 
 # Trisonica BRS
 Uprime = ds_trisonica["U"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
@@ -284,7 +327,8 @@ Utrue = xr.apply_ufunc(
   Uprime, Vprime, phi,
 )
 Vtrue = xr.apply_ufunc(
-  lambda u,v,phi : u*np.sin(phi) + v*np.cos(phi), 
+    #lambda u,v,phi : v*np.cos(phi) + u*np.sin(phi), 
+  lambda u,v,phi : v*np.cos(phi) - u*np.sin(phi), 
   Uprime, Vprime, phi
 )
 
@@ -300,17 +344,24 @@ ySpeed_true = xr.apply_ufunc(
 )
 """
 
-Ucorr = Utrue + xSpeed
-Vcorr = Vtrue + ySpeed
+Ucorr = Utrue + ySpeed
+Vcorr = Vtrue + xSpeed
 
 Strue = xr.apply_ufunc(
   lambda s, phi, udrone, vdrone : ((s*np.sin(phi) + udrone)**2 + (s*np.cos(phi) + vdrone)**2)**.5,
   Sprime, phi, ySpeed, xSpeed,
 )
+# GRS wind speed components
 Utrue.isel(flight_frec=0).plot(label="Utrue")
 Vtrue.isel(flight_frec=0).plot(label="Vtrue")
-ds_trisonica["S"].isel(flight_tris=0).plot(label="Stris")
-Strue.isel(flight_frec=0).rolling(tfs=20).mean().plot(label="Scorr20mean")
+# GRS drone velocity components
+xSpeed.isel(flight_frec=0).plot(label="Drone xSpeed")
+ySpeed.isel(flight_frec=0).plot(label="Drone ySpeed")
+# Corrected GRS wind speed components
+Ucorr.isel(flight_frec=0).plot(label="Ucorr")
+Vcorr.isel(flight_frec=0).plot(label="Vcorr")
+#ds_trisonica["S"].isel(flight_tris=0).plot(label="Stris")
+#Strue.isel(flight_frec=0).rolling(tfs=20).mean().plot(label="Scorr20mean")
 plt.legend()
 plt.show()
 
@@ -334,6 +385,22 @@ ax.quiver(easting1, northing1, u1, v1, domain1.values.astype(float),
 )
 fig.show()
 breakpoint()
+
+fig, ax = plt.subplots(1,1)
+vxd1 = ySpeed.isel(flight_frec=0)
+vyd1 = xSpeed.isel(flight_frec=0)
+ax.quiver(easting1, northing1, vxd1, vyd1, domain1.values.astype(float), scale=150)
+fig.show()
+breakpoint()
+
+
+fig, ax = plt.subplots(1,1)
+vxd1 = ds_flightrecords["vx_computed"].isel(flight_frec=1) 
+vyd1 = ds_flightrecords["vy_computed"].isel(flight_frec=1)
+ax.quiver(easting1, northing1, vxd1, vyd1, domain1.values.astype(float), scale=150)
+fig.show()
+breakpoint()
+
 
 # ----------------------------------------------------------------------------
 # ------ Synchronise Aeris MIRA Strato with the drone flight records ---------
