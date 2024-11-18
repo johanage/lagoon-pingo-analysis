@@ -6,13 +6,24 @@ client_id = "ede9e306-2981-43ed-a3a9-b9e897e6d1d9"
 endpoint = 'https://frost.met.no/observations/v0.jsonld'
 parameters = {
     # get from adventdalen source
-    'sources': '',
+    'sources': 'T_SVVDATA',
     # T, precipitation amount, wind speed and direction
-    'elements': 'mean(air_temperature P1D),sum(precipitation_amount P1D),mean(wind_speed P1D), mean(wind_direction P1D)',
-    'referencetime': '2024-08-26/2024-09-01',
+    'elements': 'wind_speed, wind_from_direction',
+    'referencetime': '2024-08-26/2024-08-26',
 }
 # Issue an HTTP GET request
 r = requests.get(endpoint, parameters, auth=(client_id,''))
 # Extract JSON data
 json = r.json()
+
+# Check if the request worked, print out any errors
+if r.status_code == 200:
+    data = json['data']
+    print('Data retrieved from frost.met.no!')
+else:
+    print('Error! Returned status code %s' % r.status_code)
+    print('Message: %s' % json['error']['message'])
+    print('Reason: %s' % json['error']['reason'])
+
+breakpoint()
 

@@ -143,6 +143,24 @@ def plot_trisonica_checksynch(
 
   return fig
 
+def plot_windvector_at_pos(xpos, ypos, Ucorr, Vcorr, wdrad_corr, index_flight, scale=150):
+  easting  = xpos.isel(flight_frec=index_flight)
+  northing = ypos.isel(flight_frec=index_flight)
+  u  = Ucorr.isel(flight_frec=index_flight)
+  v  = Vcorr.isel(flight_frec=index_flight)
+  wd = wdrad_corr.isel(flight_frec=index_flight)
+  # plot the figure
+  fig, ax = plt.subplots(1,1)
+  ax.quiver(
+    easting,
+    northing,
+    u, v,
+    u.tfs.astype(float),
+    angles=wd,
+    scale=scale,
+  )
+  return fig
+
 
 # NOTE for some reason the logger has duplicates at HH:16:39.7***, maybe this is a time where it resets or does something particular
 # NOTE all domain duplicates were NaNs

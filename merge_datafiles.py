@@ -220,8 +220,6 @@ ds_trisonica["Time"] = (\
   #- (ds_trisonica["Time"].dropna(dim="tfs")[0,0] - ds_flightrecords["datetime"].dropna(dim="tfs")[1,0]) \
   + offset_trisonica - offset_xcorrmax # after setting algning first nonan times
 )
-
-
 # --------------------------------------------------------------------
 # ------------ Offset correction STOP --------------------------------
 # --------------------------------------------------------------------
@@ -229,161 +227,110 @@ ds_trisonica["Time"] = (\
 # --------------------------------------------------------------------
 # --------------- Split the Trisonica dataset -------------------------
 # --------------------------------------------------------------------
-"""
 import config_merge as config
 itris_flights             = config.itris_flights
 idrone_trisflights        = config.idrone_trisflights
 itris_noflight            = config.itris_noflight
 trisonica_split_datetimes = config.trisonica_split_datetimes
 
-# iterate through all splits
-trisonica_splits = []
-# add the first flight outside the loop
-trisonica_splits.append(ds_trisonica.isel(
-    flight_tris=0, tfs=ds_trisonica.isel(flight_tris=0).tfs>=0
-))
-gbins_trisonica = ds_trisonica.groupby_bins("Time", trisonica_split_datetimes)
-# TODO save the intermediate time series as these (can) contain valuable temporal statistics
-# define a leftover list for temporal statistics when drone i not armed but trisonica still logs
-trisonica_leftovers = []
-dtris = [v for v in ds_trisonica.sizes.values()]
-from timeseries_tools import sel_gbins_window
-
-# ----- Synchronize each trisonica flight -------------------------------------------
-from plot_tools import plot_trisonica_checksynch
-
-# ------------ Splitting and synching trisonica dataset ----------------------------
-for i, key in enumerate([k for k in gbins_trisonica.groups.keys()]):
-  # NOTE only even indices is flights and odd correspond to time between flights
-  if not i%2:
-    trisonica_window = sel_gbins_window(
-      ds    = ds_trisonica, 
-      gbins = gbins_trisonica, 
-      key   = key, 
-      shape = dtris
-    )
-    # removie duplicates in domain
-    trisonica_window = trisonica_window.drop_duplicates(dim="tfs")
-    # pitch trisonica
-    pitch_trisonica = trisonica_window["PI"].rolling(tfs=20).mean()
-    # associated pitch drone
-    ifr = idrone_trisflights[i//2+1]
-    print(ifr)
-    pitch_drone = ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"] 
-    offset_coarse, offset_fine, da_corrected = overlay_timeseries(
-      da1 = pitch_trisonica,
-      da2 = pitch_drone,
-      offset_coarse = np.array(0).astype("<m8[ns]"),
-    )
-    # plot before offset correction
-    #pitch_trisonica.plot(label="TriSonica")
-    # correct the offset
-    #pitch_trisonica["tfs"] = pitch_trisonica["tfs"] - offset_fine - np.array([500], "<m8[ms]")
-    # plot offset mark and drone timeseries of pitch
-    #plt.vlines(offset_fine, -10,10, ls="dashed", color="black")
-    #ds_flightrecords.isel(flight_frec=ifr)["OSD.pitch"].plot(label="Drone")
-    #pitch_trisonica.plot(label="Corrected TriSonica")
-    #plt.legend(); plt.show()
-    
-    # correct for the offset
-    # NOTE offset alwys positive because splits were defined before drone was armed (rec. starts)
-    # NOTE subtracting 1s additionally becuase we used 20 timeframes rolling avg. to compute offset
-    trisonica_window["tfs"] = trisonica_window["tfs"] - offset_fine - np.array([1], "<m8[s]")
-    trisonica_splits.append( trisonica_window )
-
-# ----- Merging the trisonica dataset --------
-ds_trisonica = xr.concat(
-  [ds.drop_duplicates(dim="tfs") for ds in trisonica_splits], 
-  dim="flight_tris"
-)
-del trisonica_splits
-# TODO make above synch and split loop to a function and move to time series tools script
-ds_trisonica.to_netcdf(os.path.join(PATH, "trisonica", "svalbard_trisonica_corrected_split_flights.nc"))
-"""
-breakpoint()
+# NOTE moved the the code from here to merge tools to save space -> resulting dataset saved in below path
 # Open Trisonica data from the last split and offset correction 
-#ds_trisonica = xr.open_dataset(os.path.join(PATH, "trisonica", "svalbard_trisonica_corrected_split_flights.nc"))
+ds_trisonica = xr.open_dataset(os.path.join(PATH, "trisonica", "svalbard_trisonica_corrected_split_flights.nc"))
 
 # -------- Trisonica wind speed correction --------------
 # -> Body ref. sys. (BRS) to Ground ref. sys. (GRS), i.e. N_local -> N_true
 
-# Drone BRS
-# NOTE phi is the angle wrt true north and in radians
-phi    = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
-#xSpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
-xSpeed = ds_flightrecords["vy_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
-#ySpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
-ySpeed = ds_flightrecords["vx_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
+# ------------------- Drone GRS -----------------------------
 
-# Trisonica BRS
+# NOTE phi is the angle wrt true north and in radians
+yaw    = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
+pitch   = 2*np.pi/360*ds_flightrecords["OSD.pitch"].isel(flight_frec = idrone_trisflights)
+roll   = 2*np.pi/360*ds_flightrecords["OSD.roll"].isel(flight_frec = idrone_trisflights)
+
+# Compute the angular rotation rates
+omega_yaw = yaw.
+
+# NOTE x is now W->W in the GRS
+xpos = ds_flightrecords["UTM.easting"].isel(flight_frec = idrone_trisflights) 
+xSpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+xSpeed_comp = ds_flightrecords["vx_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
+
+# NOTE y is S->N in the GRS
+ypos = ds_flightrecords["UTM.northing"].isel(flight_frec = idrone_trisflights) 
+ySpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+ySpeed_comp = ds_flightrecords["vy_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
+
+# Double check agreement between gradient of position vs. drone log vel.s
+#[ds.isel(flight_frec=0).plot() for ds in (xSpeed,xSpeed_comp, ySpeed,ySpeed_comp)]; plt.show()
+
+# ---------------- Trisonica BRS ----------------------
 Uprime = ds_trisonica["U"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Vprime = ds_trisonica["V"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Sprime = ds_trisonica["S"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+# NOTE +180 deg / pi radians because WD is where the wind is coming from
+wdrad_tris = 2*np.pi*( (ds_trisonica["D"])%360)/360
+wdrad = wdrad_tris.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 
 
-# Trisonica GRS
+# Computed from wind speed magnitude and wind direction 
+Ucomp = ds_trisonica["S"]*np.sin(wdrad)
+Uprime_comp = Ucomp.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+Vcomp = ds_trisonica["S"]*np.cos(wdrad)
+Vprime_comp = Vcomp.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+wdrad_corr = (yaw + wdrad) % (2*np.pi) # Trisonica wind speed components 
+
+# Double check velocity components in quiver plot
+# iplot = 0
+#plt.quiver(xpos.isel(flight_frec=iplot), ypos.isel(flight_frec=iplot), xSpeed.isel(flight_frec=iplot), ySpeed.isel(flight_frec=iplot), xpos.isel(flight_frec=iplot).tfs.astype(float), angles=360/2/np.pi*wdrad_corr.isel(flight_frec=iplot), scale=100); plt.show()
+
+# Double check wind direction correction
+#yaw.isel(flight_frec=0).plot(); wdrad.isel(flight_frec=0).plot(); wdrad_corr.isel(flight_frec=0).plot(); plt.show()
+
+# Compute the wind speed components in the horizontal plane
 Utrue = xr.apply_ufunc(
-  lambda u,v,phi : u*np.cos(phi) + v*np.sin(phi),
-  Uprime, Vprime, phi,
+  lambda u,v,yaw,roll : (u*np.cos(yaw) + v*np.sin(yaw))*np.cos(roll),
+  Uprime, Vprime, wdrad_corr, roll,
 )
 Vtrue = xr.apply_ufunc(
-    #lambda u,v,phi : v*np.cos(phi) + u*np.sin(phi), 
-  lambda u,v,phi : v*np.cos(phi) - u*np.sin(phi), 
-  Uprime, Vprime, phi
+  lambda u,v,yaw,pitch : (v*np.cos(yaw) - u*np.sin(yaw))*np.cos(pitch), 
+  Uprime, Vprime, wdrad_corrr, pitch,
 )
 
-# Inspection of raw drone x- and ySpeed shows that it is already GRS
-"""
-xSpeed_true = xr.apply_ufunc(
-  lambda u,v,phi : v*np.sin(phi) - u*np.cos(phi),
-  xSpeed_prime, ySpeed_prime, phi,
-)
-ySpeed_true = xr.apply_ufunc(
-  lambda u,v,phi : u*np.sin(phi) - v*np.cos(phi),
-  xSpeed_prime, ySpeed_prime, phi,
-)
-"""
+# Correct the wind speed wrt the drone velocity
+Ucorr = Utrue + xSpeed
+Vcorr = Vtrue + ySpeed
 
-Ucorr = Utrue + ySpeed
-Vcorr = Vtrue + xSpeed
-
-Strue = xr.apply_ufunc(
-  lambda s, phi, udrone, vdrone : ((s*np.sin(phi) + udrone)**2 + (s*np.cos(phi) + vdrone)**2)**.5,
-  Sprime, phi, ySpeed, xSpeed,
-)
+# Plot and compare wind speed components
+fig, ax = plt.subplots(1,1)
 # GRS wind speed components
-Utrue.isel(flight_frec=0).plot(label="Utrue")
-Vtrue.isel(flight_frec=0).plot(label="Vtrue")
+Utrue.isel(flight_frec=0).plot(label="Utrue", ax=ax)
+Vtrue.isel(flight_frec=0).plot(label="Vtrue", ax=ax)
 # GRS drone velocity components
-xSpeed.isel(flight_frec=0).plot(label="Drone xSpeed")
-ySpeed.isel(flight_frec=0).plot(label="Drone ySpeed")
+xSpeed.isel(flight_frec=0).plot(label="Drone xSpeed", ax=ax)
+ySpeed.isel(flight_frec=0).plot(label="Drone ySpeed", ax=ax)
 # Corrected GRS wind speed components
-Ucorr.isel(flight_frec=0).plot(label="Ucorr")
-Vcorr.isel(flight_frec=0).plot(label="Vcorr")
-#ds_trisonica["S"].isel(flight_tris=0).plot(label="Stris")
-#Strue.isel(flight_frec=0).rolling(tfs=20).mean().plot(label="Scorr20mean")
-plt.legend()
-plt.show()
+Ucorr.isel(flight_frec=0).plot(label="Ucorr", ax=ax)
+Vcorr.isel(flight_frec=0).plot(label="Vcorr", ax=ax)
+fig.legend()
+fig.show()
 
 breakpoint()
+
 # TODO compare the windspeed directions with MET's historical data from the Frost API
 
+
+
 # ------ Sanity check: visualise the wind direction as a vector at drone positions -----
-# NOTE this only works if the datasets are synched wrt. tfs as domain!!
-domain1   = ds_flightrecords.isel(flight_frec=1).tfs
-easting1  = ds_flightrecords.isel(flight_frec=1)["UTM.easting"]
-northing1 = ds_flightrecords.isel(flight_frec=1)["UTM.northing"]
-wd1 = ds_trisonica.isel(flight_tris=0)["D"].interp_like(domain1),
-u1  = ds_trisonica.isel(flight_tris=0)["U"].interp_like(domain1)
-v1  = ds_trisonica.isel(flight_tris=0)["V"].interp_like(domain1)
-fig, ax = plt.subplots(1,1)
-#ax.scatter(easting1, northing1, c=domain1)
-ax.quiver(easting1, northing1, u1, v1, domain1.values.astype(float), 
-          #angles="xy", 
-          angles=wd1, 
-          scale=150,
+from plot_tools import plot_windvector_at_pos
+fig = plot_windvector_at_pos(
+  xpos = xpos,
+  ypos = ypos,
+  Ucorr = Ucorr,
+  Vcorr = Vcorr,
+  wdrad_corr = wdrad_corr,
+  index_flight=0,
+  scale = 200,
 )
-fig.show()
 breakpoint()
 
 fig, ax = plt.subplots(1,1)
@@ -393,14 +340,12 @@ ax.quiver(easting1, northing1, vxd1, vyd1, domain1.values.astype(float), scale=1
 fig.show()
 breakpoint()
 
-
 fig, ax = plt.subplots(1,1)
 vxd1 = ds_flightrecords["vx_computed"].isel(flight_frec=1) 
 vyd1 = ds_flightrecords["vy_computed"].isel(flight_frec=1)
 ax.quiver(easting1, northing1, vxd1, vyd1, domain1.values.astype(float), scale=150)
 fig.show()
 breakpoint()
-
 
 # ----------------------------------------------------------------------------
 # ------ Synchronise Aeris MIRA Strato with the drone flight records ---------
@@ -480,7 +425,6 @@ plot_var_grouped(ds = ds_aeris, group_bins = [0, 5, 10, 20, 40, 80, 120])
 # ------------  Computing the gasfinder offset   ------------------------------------------------
 # -----------------------------------------------------------------------------------------------
 
-
 # TODO ---------- Computing offset for the gasfinder dataset ------------------------------------
 # Computing offset for longitude
 lilevel       = ds_gasfinder["light_level"].isel(flight_gasf=0)
@@ -488,7 +432,6 @@ lilevel.attrs = ds_gasfinder.attrs
 pos_retro_lastflight = (78.24094, 15.75392) # (lat, lon)
 # Compute last flight retro UTM positions from latlon
 utm_retro_lastflight = utm.from_latlon(pos_retro_lastflight[0], pos_retro_lastflight[1])
-
 
 # TODO compute the UTM dist in the flight records between tripod and retro (drone pos)
 ds_flightrecords["dist_GF2tripod_retro"] = xr.full_like(ds_flightrecords["OSD.yaw"], np.nan)
@@ -509,7 +452,7 @@ for j,i in zip(idx_gasfinder, idx_fr_gasfinder):
    (ds_flightrecords["OSD.height [m]"][i], 1.5)
   )
 
-
+# Check for correllation between measured int. ch4 conc. with distance between retro and laser
 plot_gasfinder_dist_retro_tripod(
   ds_gasfinder,
   ds_flightrecords,
