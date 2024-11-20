@@ -248,9 +248,9 @@ def correct_windspeed(
   ])
   # rotation around x-axis (in pitch direction)
   R12 = np.array([
-    [np.cos(pitch),  zeros, -np.sin(pitch)],
+    [np.cos(pitch),  zeros, np.sin(pitch)],
     [        zeros,   ones,         zeros],
-    [np.sin(pitch), zeros, np.cos(pitch)],
+    [-np.sin(pitch), zeros, np.cos(pitch)],
   ])
   # rotation around y-axis (in roll direction)
   R23 = np.array([
