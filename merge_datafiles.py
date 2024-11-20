@@ -247,9 +247,6 @@ yaw    = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec 
 pitch   = 2*np.pi/360*ds_flightrecords["OSD.pitch"].isel(flight_frec = idrone_trisflights)
 roll   = 2*np.pi/360*ds_flightrecords["OSD.roll"].isel(flight_frec = idrone_trisflights)
 
-# Compute the angular rotation rates
-omega_yaw = yaw.
-
 # NOTE x is now W->W in the GRS
 xpos = ds_flightrecords["UTM.easting"].isel(flight_frec = idrone_trisflights) 
 xSpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
@@ -260,17 +257,22 @@ ypos = ds_flightrecords["UTM.northing"].isel(flight_frec = idrone_trisflights)
 ySpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
 ySpeed_comp = ds_flightrecords["vy_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
 
+# NOTE z is down
+zSpeed = -ds_flightrecords["OSD.zSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
+
+
 # Double check agreement between gradient of position vs. drone log vel.s
 #[ds.isel(flight_frec=0).plot() for ds in (xSpeed,xSpeed_comp, ySpeed,ySpeed_comp)]; plt.show()
 
 # ---------------- Trisonica BRS ----------------------
 Uprime = ds_trisonica["U"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Vprime = ds_trisonica["V"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+Wprime = ds_trisonica["W"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Sprime = ds_trisonica["S"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 # NOTE +180 deg / pi radians because WD is where the wind is coming from
 wdrad_tris = 2*np.pi*( (ds_trisonica["D"])%360)/360
 wdrad = wdrad_tris.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-
+breakpoint()
 
 # Computed from wind speed magnitude and wind direction 
 Ucomp = ds_trisonica["S"]*np.sin(wdrad)
@@ -293,25 +295,46 @@ Utrue = xr.apply_ufunc(
 )
 Vtrue = xr.apply_ufunc(
   lambda u,v,yaw,pitch : (v*np.cos(yaw) - u*np.sin(yaw))*np.cos(pitch), 
-  Uprime, Vprime, wdrad_corrr, pitch,
+  Uprime, Vprime, wdrad_corr, pitch,
 )
 
 # Correct the wind speed wrt the drone velocity
-Ucorr = Utrue + xSpeed
-Vcorr = Vtrue + ySpeed
+Ucorr2d = Utrue + xSpeed
+Vcorr2d = Vtrue + ySpeed
+
+from timeseries_tools import correct_windspeed
+# TODO determine the alignment of the axis wrt to the rotation angles
+# i.e. Euler angles
+Ucorr, Vcorr, Wcorr = correct_windspeed(
+  umeas    = Uprime,
+  vmeas    = Vprime,
+  wmeas    = Wprime,
+  vx_drone = xSpeed,
+  vy_drone = ySpeed,
+  vz_drone = zSpeed,
+  yaw      = yaw,
+  pitch    = pitch,
+  roll     = roll,
+  # manual measurement of sensor midpoint and drones center of gravity
+  rotation_radius = 0.6,
+)
+
 
 # Plot and compare wind speed components
 fig, ax = plt.subplots(1,1)
 # GRS wind speed components
-Utrue.isel(flight_frec=0).plot(label="Utrue", ax=ax)
-Vtrue.isel(flight_frec=0).plot(label="Vtrue", ax=ax)
+#Utrue.isel(flight_frec=0).plot(label="Utrue", ax=ax)
+#Vtrue.isel(flight_frec=0).plot(label="Vtrue", ax=ax)
 # GRS drone velocity components
-xSpeed.isel(flight_frec=0).plot(label="Drone xSpeed", ax=ax)
-ySpeed.isel(flight_frec=0).plot(label="Drone ySpeed", ax=ax)
+#xSpeed.isel(flight_frec=0).plot(label="Drone xSpeed", ax=ax)
+#ySpeed.isel(flight_frec=0).plot(label="Drone ySpeed", ax=ax)
 # Corrected GRS wind speed components
 Ucorr.isel(flight_frec=0).plot(label="Ucorr", ax=ax)
 Vcorr.isel(flight_frec=0).plot(label="Vcorr", ax=ax)
+#Wcorr.isel(flight_frec=0).plot(label="Wcorr", ax=ax)
+ax.set_ylim(-7,7)
 fig.legend()
+fig.tight_layout()
 fig.show()
 
 breakpoint()
@@ -327,7 +350,7 @@ fig = plot_windvector_at_pos(
   ypos = ypos,
   Ucorr = Ucorr,
   Vcorr = Vcorr,
-  wdrad_corr = wdrad_corr,
+  wdrad_corr = 360*wdrad_corr/2/np.pi,
   index_flight=0,
   scale = 200,
 )

@@ -32,7 +32,7 @@ for i, x in enumerate(fns):
     skiprows           = 1,
     on_bad_lines       = "skip",
     index_col          = False,
-    usecols            = keys_to_save,
+    #usecols            = keys_to_save,
     decimal            = ",",
   )
   df_temp["datetime"] = pd.to_datetime(
