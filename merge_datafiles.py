@@ -77,7 +77,6 @@ ds_flightrecords["vy_computed"][:, :-1] = fvelocity(
 
 from plot_tools import compare_gradvel_dronevel
 compare_gradvel_dronevel(ds_flightrecords, 1)
-breakpoint()
 
 # open aeris dataset
 fn_aeris = "aeris/svalbard_aeris_all_flights.nc"
@@ -243,9 +242,12 @@ ds_trisonica = xr.open_dataset(os.path.join(PATH, "trisonica", "svalbard_trisoni
 # ------------------- Drone GRS -----------------------------
 
 # NOTE phi is the angle wrt true north and in radians
-yaw    = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
-pitch   = 2*np.pi/360*ds_flightrecords["OSD.pitch"].isel(flight_frec = idrone_trisflights)
-roll   = 2*np.pi/360*ds_flightrecords["OSD.roll"].isel(flight_frec = idrone_trisflights)
+yaw        = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
+yaw_tris   = 2*np.pi/360*ds_trisonica["D"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+pitch      = 2*np.pi/360*ds_flightrecords["OSD.pitch"].isel(flight_frec = idrone_trisflights)
+pitch_tris = 2*np.pi/360*ds_trisonica["PI"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+roll       = 2*np.pi/360*ds_flightrecords["OSD.roll"].isel(flight_frec = idrone_trisflights)
+roll_tris  = 2*np.pi/360*ds_trisonica["R0"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 
 # NOTE x is now W->W in the GRS
 xpos = ds_flightrecords["UTM.easting"].isel(flight_frec = idrone_trisflights) 
@@ -256,6 +258,9 @@ xSpeed_comp = ds_flightrecords["vx_computed"].isel(flight_frec = idrone_trisflig
 ypos = ds_flightrecords["UTM.northing"].isel(flight_frec = idrone_trisflights) 
 ySpeed = ds_flightrecords["OSD.xSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
 ySpeed_comp = ds_flightrecords["vy_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
+
+# Double check the comparison between the velocities
+#[ds.isel(flight_frec=0).plot(label=l) for ds,l in zip( (xSpeed, xSpeed_comp, ySpeed, ySpeed_comp), ("Udr", "Upos", "Vdr", "Vpos"))]; plt.legend(); plt.plot()
 
 # NOTE z is down
 zSpeed = -ds_flightrecords["OSD.zSpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
@@ -272,7 +277,6 @@ Sprime = ds_trisonica["S"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_
 # NOTE +180 deg / pi radians because WD is where the wind is coming from
 wdrad_tris = 2*np.pi*( (ds_trisonica["D"])%360)/360
 wdrad = wdrad_tris.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-breakpoint()
 
 # Computed from wind speed magnitude and wind direction 
 Ucomp = ds_trisonica["S"]*np.sin(wdrad)
@@ -305,34 +309,53 @@ Vcorr2d = Vtrue + ySpeed
 from timeseries_tools import correct_windspeed
 # TODO determine the alignment of the axis wrt to the rotation angles
 # i.e. Euler angles
+
+# TODO need to determine when the drone is moving along and against the wind
+# - try with simple distinction by above or below the mean wind velocity
+mask_above_Smean = Sprime > Sprime.mean(dim="tfs")
+signs_dronevel = xr.ones_like(xSpeed)
+signs_dronevel = xr.where(mask_above_Smean, -signs_dronevel, signs_dronevel)
+
+# Compute the corrections
 Ucorr, Vcorr, Wcorr = correct_windspeed(
-  umeas    = Uprime,
-  vmeas    = Vprime,
-  wmeas    = Wprime,
-  vx_drone = xSpeed,
-  vy_drone = ySpeed,
-  vz_drone = zSpeed,
-  yaw      = yaw,
-  pitch    = pitch,
-  roll     = roll,
+  umeas    = Uprime.rolling(tfs=2).mean(),
+  vmeas    = Vprime.rolling(tfs=2).mean(),
+  wmeas    = Wprime.rolling(tfs=2).mean(),
+  vx_drone = signs_dronevel*xSpeed,
+  vy_drone = -signs_dronevel*ySpeed,
+  vz_drone = signs_dronevel*zSpeed,
+  yaw      = yaw_tris,
+  #yaw      = (yaw + yaw_tris)%(2*np.pi),
+  pitch    = pitch_tris,
+  #pitch    = roll_tris,
+  roll     = roll_tris,
+  #roll     = pitch_tris,
   # manual measurement of sensor midpoint and drones center of gravity
   rotation_radius = 0.6,
+  tavg            = 10,
 )
 
 
 # Plot and compare wind speed components
 fig, ax = plt.subplots(1,1)
+iflight = 0
 # GRS wind speed components
-#Utrue.isel(flight_frec=0).plot(label="Utrue", ax=ax)
-#Vtrue.isel(flight_frec=0).plot(label="Vtrue", ax=ax)
+Uprime.isel(flight_frec=iflight).plot(label="U'", ax=ax)
+Vprime.isel(flight_frec=iflight).plot(label="V'", ax=ax)
+Sprime.isel(flight_frec=iflight).plot(label="S'", ax=ax)
+ax.axhline(Sprime.isel(flight_frec=iflight).mean(), ls="dashed", color="green", label="S'-mean")
 # GRS drone velocity components
-#xSpeed.isel(flight_frec=0).plot(label="Drone xSpeed", ax=ax)
-#ySpeed.isel(flight_frec=0).plot(label="Drone ySpeed", ax=ax)
+#xSpeed.isel(flight_frec=iflight).plot(label="Drone xSpeed", ax=ax)
+#ySpeed.isel(flight_frec=iflight).plot(label="Drone ySpeed", ax=ax)
 # Corrected GRS wind speed components
-Ucorr.isel(flight_frec=0).plot(label="Ucorr", ax=ax)
-Vcorr.isel(flight_frec=0).plot(label="Vcorr", ax=ax)
-#Wcorr.isel(flight_frec=0).plot(label="Wcorr", ax=ax)
-ax.set_ylim(-7,7)
+Ucorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Ucorr 10roll", ax=ax)
+Vcorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Vcorr 10roll", ax=ax)
+#Wcorr.isel(flight_frec=iflight).plot(label="Wcorr", ax=ax)
+# Lines from yr historical database from svalbard airport
+# NOTE yr showd wind from W to WSW (just max 10deg southern comp)
+ax.axhline(3.225, ls="dashed", color="black", label="Utrue")
+ax.axhline(0.25,  ls="dashed", color="grey", label="Vtrue")
+ax.set_ylim(-10,10)
 fig.legend()
 fig.tight_layout()
 fig.show()
@@ -354,21 +377,6 @@ fig = plot_windvector_at_pos(
   index_flight=0,
   scale = 200,
 )
-breakpoint()
-
-fig, ax = plt.subplots(1,1)
-vxd1 = ySpeed.isel(flight_frec=0)
-vyd1 = xSpeed.isel(flight_frec=0)
-ax.quiver(easting1, northing1, vxd1, vyd1, domain1.values.astype(float), scale=150)
-fig.show()
-breakpoint()
-
-fig, ax = plt.subplots(1,1)
-vxd1 = ds_flightrecords["vx_computed"].isel(flight_frec=1) 
-vyd1 = ds_flightrecords["vy_computed"].isel(flight_frec=1)
-ax.quiver(easting1, northing1, vxd1, vyd1, domain1.values.astype(float), scale=150)
-fig.show()
-breakpoint()
 
 # ----------------------------------------------------------------------------
 # ------ Synchronise Aeris MIRA Strato with the drone flight records ---------
@@ -495,6 +503,7 @@ plot_gasfinder_conc_drone_alt(
 
 # --- Plot gasfinder flight 9 where all sensors were used
 # -> check if can be used for synch by comparing aeris with gasfinder
+"""
 from plot_tools import compare_gasfinder_aeris
 for igf, ifr, ia in zip([9,9,9,9], [19,20,21,22], [9,10,11,12]): 
   compare_gasfinder_aeris(
@@ -508,8 +517,9 @@ for igf, ifr, ia in zip([9,9,9,9], [19,20,21,22], [9,10,11,12]):
   )
 
 breakpoint()
+"""
 # Interpolating usen tfs as domain between gasfinder and drone records
-ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 0}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
+#ds_gasfinder["lat_retro"].loc[{"flight_gasf" : 0}] = ds_flightrecords["OSD.latitude"].isel(flight_frec=3).interp_like(ds_gasfinder.isel(flight_gasf=0).tfs)
 
 # TODO use correlation between distance between drone and gasfinder to find to compute the offset
 
@@ -525,18 +535,28 @@ out_gasfinder    = overlay_timeseries(
 )
 
 # ---- Merge datasets ------ #
+
+# Rename UTM coords before merging aeris and drone
+ds_aeris = ds_aeris.rename({
+  "UTM.easting" : "UTM.easting_aeris",
+  "UTM.northing" : "UTM.northing_aeris"  
+})
+
+# Rename dims before merge
+ds_aeris = ds_aeris.rename({"flight_aeris" : "flight"})
+ds_trisonica = ds_trisonica.rename({"flight_tris" : "flight"})
+iflights_at =[1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22]
+ds_drone_at = ds_flightrecords.loc[{"flight_frec" : iflights_at}].rename({"flight_frec" : "flight"})
 # create merged datset
-ds_merged = xr.merge([
-  ds_flightrecords,
-  ds_aeris,
-  ds_trisonica,
-  ds_gasfinder
-])
+ds_merged = xr.merge([ds_aeris,ds_trisonica, ds_drone_at])
+
 # rename illegal variable names, e.g. not allowed to use /
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
 
+
 # save merged dataset
 ds_merged.to_netcdf(
+    #os.path.join(PATH, "svalbard_merged.nc"),
   os.path.join(PATH, "svalbard_merged.nc"),
   format = "NETCDF4",
   engine = "netcdf4",

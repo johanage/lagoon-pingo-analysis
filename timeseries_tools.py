@@ -211,9 +211,9 @@ def grad_firstorder(
 ) -> xr.DataArray:
   dvar = var[:,1:] - var[:,:-1]
   if len(t.shape) == 1:
-    dt = (t[1:] - t[:-1]).astype(np.float64)*1e-9 # get dt in ns
+    dt = (t[1:] - t[:-1])
   if len(t.shape) == 2:
-    dt = (t[:,1:] - t[:,:-1]).astype(np.float64)*1e-9 # get dt in ns
+    dt = (t[:,1:] - t[:,:-1])
   return dvar / dt # return vel. in m/s
 
 
@@ -228,23 +228,62 @@ def correct_windspeed(
   pitch    : xr.DataArray,
   roll     : xr.DataArray,
   # manual measurement of sensor midpoint and drones center of gravity
-  rotation_radius : float = 0.6, 
+  rotation_radius : float = 0.6,
+  tavg            : int   = 10,
 ) -> Tuple[xr.DataArray] :
   """
   Correctst for erroneous wind speed measurements due to
   - tilt in pitch and roll
   - movement of the sensor
+
+  The sensor rotation angles is defined as follows
+  - Yaw   : angle in the WExNS-plane,     e.g. N=0, E=90, S=180, W=270 (deg)
+  - Pitch : angle in the NSxUpDown-plane, e.g. P>0 is leaning forward in the dir. of N
+  - Roll  : angle in the WExUpDown-plane, e.g. R>0 is leaning sideways in the dir. of E
+
+  Further we associate the cardinal directions with the xyz
+  - S->N : y>0 as std. trisonica cfg. logs V>0 in this direction
+  - W->E : x>0 as std. trisonica cfg. logs U>0 in this direction
+  - Up   : z>0, note that the DJI flight logger has Up : z<0
+
+  NOTE: the drone is moving in the direction of y>0 & V>0
+
   """
-  # ---------- Define rotation matrices ------------
-  # NOTE assume that drone flies in y-direction 
+  # Define ones and zeros to be used as elements in the rotation matrices
+  ones  = xr.ones_like(yaw)
+  zeros = xr.zeros_like(yaw)
+  # ---------- Define rotation matrices for forward rotation ------------
+  # rotation around z-axis (in yaw direction)
+  fR01 = np.array([
+    [np.cos(yaw), np.sin(yaw), zeros],
+    [-np.sin(yaw), np.cos(yaw),  zeros],
+    [      zeros,       zeros,   ones],
+  ])
+  # rotation around x-axis (in pitch direction)
+  fR12 = np.array([
+    [np.cos(pitch),  zeros, -np.sin(pitch)],
+    [        zeros,   ones,         zeros],
+    [np.sin(pitch), zeros, np.cos(pitch)],
+  ])
+  # rotation around y-axis (in roll direction)
+  fR23 = np.array([
+    [ones,         zeros,         zeros],
+    [zeros, np.cos(roll),  np.sin(roll)],
+    [zeros, -np.sin(roll),  np.cos(roll)],
+  ])
+  # Rotate the drone velocity components into body ref. sys. of sensor
+  vdrone = np.array([vx_drone, vy_drone, vz_drone])
+  frot1 = np.einsum("ijkl,jkl->ikl", fR01,vdrone)
+  frot2 = np.einsum("ijkl,jkl->ikl", fR12,frot1)
+  vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fR23,frot2)
+  
+  # ---------- Define rotation matrices for inverse rotation ------------
   
   # rotation around z-axis (in yaw direction)
-  ones = xr.ones_like(yaw)
-  zeros = xr.zeros_like(yaw)
   R01 = np.array([
-    [np.cos(yaw), -np.sin(yaw), zeros],
-    [np.sin(yaw), np.cos(yaw),  zeros],
-    [      zeros,       zeros,   ones],
+    [np.cos(yaw), -np.sin(yaw),  zeros],
+    [np.sin(yaw),  np.cos(yaw),  zeros],
+    [      zeros,       zeros,    ones],
   ])
   # rotation around x-axis (in pitch direction)
   R12 = np.array([
@@ -259,25 +298,29 @@ def correct_windspeed(
     [zeros, np.sin(roll),   np.cos(roll)],
   ])
 
-  # Compute the corrections sequentially
-  # Define state vector
+  # ------------ Compute the corrections sequentially -----
   # 0. init the data arrays
   mu_yaw   = xr.full_like(yaw, np.nan)
   mu_pitch = xr.full_like(yaw, np.nan)
   mu_roll  = xr.full_like(yaw, np.nan)
-  # 1. compute the rotation velocities = rotation rate x arm (length of sensor mount to drone center of gravity
-  mu_yaw.loc[:,yaw.tfs[1]:]     = grad_firstorder(yaw.values,   yaw.tfs.values)   * rotation_radius
-  mu_pitch.loc[:,pitch.tfs[1]:] = grad_firstorder(pitch.values, pitch.tfs.values) * rotation_radius
-  mu_roll.loc[:,roll.tfs[1]:]   = grad_firstorder(roll.values,  roll.tfs.values)  * rotation_radius
-  # sum the components of the state
-  state = np.array([umeas, vmeas, wmeas]) + np.array([mu_pitch, -mu_roll, mu_yaw])
+  
+  # 0.1 compute the rotation velocities = rotation rate x arm (length of sensor mount to drone center of gravity
+  time = yaw.tfs.astype(float).values*1e-9 # correct nanosec
+  mu_yaw.loc[:,yaw.tfs[1]:]     = grad_firstorder(yaw.rolling(tfs=tavg).mean().values,   time) * rotation_radius
+  mu_pitch.loc[:,pitch.tfs[1]:] = grad_firstorder(pitch.rolling(tfs=tavg).mean().values, time) * rotation_radius
+  mu_roll.loc[:,roll.tfs[1]:]   = grad_firstorder(roll.rolling(tfs=tavg).mean().values,  time) * rotation_radius
+  
+  # 0.2 Sum the components of the state
+  state = np.array([umeas, vmeas, wmeas]) + np.array([mu_pitch, -mu_roll, mu_yaw]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS])
   # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
   rot1 = np.einsum("ijkl,jkl->ikl", R01,state)
   rot2 = np.einsum("ijkl,jkl->ikl", R12,rot1)
   urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", R23,rot2)
+  
   # 2. correct for the drone velocities
   # NOTE drone velocities is with respect to the ground (GRS)
-  ucorr = urot + xr.zeros_like(vx_drone)
-  vcorr = vrot + xr.zeros_like(vy_drone)
-  wcorr = wrot + xr.zeros_like(vz_drone)
+  ucorr = urot + zeros#vx_drone
+  vcorr = vrot + zeros#vy_drone
+  wcorr = wrot + zeros#vz_drone
+  
   return ucorr, vcorr, wcorr
