@@ -151,7 +151,7 @@ if __name__ == "__main__":
   pos[2] = np.ones(mg_xmids.shape).ravel()*44 # 12 flight height above surface and 32m is the alt according to the DSM
   # predict using the vergassola analytical solution to stationary ADE
   init_rate = 1e4
-  sourcesel = np.arange(len(sourcerates[sourcemask]))#[-1:]
+  sourcesel = np.arange(len(sourcerates[sourcemask]))[-1:]
   # TODO fix shifts in the concentration dispersion
   # TODO fix the weirdly flipped coordinate system of the windspeed
   # TODO compare the extended vergassola with original single source + Vy
@@ -163,13 +163,15 @@ if __name__ == "__main__":
     windspeed         = np.array([5,5,0]),
     source_loc        = sourcepos[:,sourcesel],
   )
-  #TODO put the predictins into the correct pixels
-  # TODO figure out the correct dimensions of the prediction
-  ix, iy = np.mgrid[0:100,0:100]
+  # make index grid NOTE mgrid outputs indices increasing along vertical axis first
+  iy, ix = np.mgrid[0:100,0:100]
+
+  # Put the prediction data into geoloc and image format
   ds_binsmean["pred_vergassola_ch4"] = xr.full_like(ds_binsmean["CH4 (ppm)"], np.nan)
   pred_img = ix*np.nan 
   pred_img[posmask] = pred_ch4
   ds_binsmean["pred_vergassola_ch4"] = (("y_bins", "x_bins"), pred_img )
+  
   # plot to check difference
   fig, ax = plt.subplots(1,2, figsize=(10,5))
   # set titles
@@ -183,12 +185,20 @@ if __name__ == "__main__":
   # plot the image format data
   impred = ax[0].imshow(pred_img, origin="lower")
   # plot source locations
-  ax[0].scatter(ix[sourcemask.T][sourcesel], iy[sourcemask.T][sourcesel], s=3, color="red", marker="X", label = "Source(s)")
+  ax[0].scatter(
+    ix[sourcemask][sourcesel], 
+    iy[sourcemask][sourcesel], 
+    s=3, color="red", marker="X", label = "Source(s)"
+  )
   # plot the geolocalised data
   geopred = ds_binsmean["pred_vergassola_ch4"].plot(ax=ax[1])
   ax[1].collections[0].colorbar.remove()
   # plot source locations
-  ax[1].scatter(sourcepos[0,sourcesel],sourcepos[1,sourcesel], s=3, color="red", marker="X", label = "Source(s)")
+  ax[1].scatter(
+    sourcepos[0,sourcesel],
+    sourcepos[1,sourcesel], 
+    s=3, color="red", marker="X", label = "Source(s)"
+  )
   # make coorbars and finishing touches
   plt.colorbar(impred,  cax = cax0)
   plt.colorbar(geopred, cax = cax1)
