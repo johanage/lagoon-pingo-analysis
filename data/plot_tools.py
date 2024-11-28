@@ -52,3 +52,45 @@ def plot_scatter(
   ax.set_xlim((x-xref).min()-10, (x-xref).max()+10)
   ax.set_ylim((y-yref).min()-10, (y-yref).max()+10)
   return fig
+
+#TODO fix this
+"""
+# plot to check
+  fig, ax = plt.subplots(1,2,figsize=(10,5))
+  divider = make_axes_locatable(ax[0])
+  cax_right = divider.append_axes("right", size="5%", pad=0.05)
+  cax_bot = divider.append_axes("bottom", size="5%", pad=0.05)
+  # From image dataset
+  im_ndvi = ax[0].imshow(
+    ndvi_interp["NDVI-lagoon"].values,
+    interpolation="none",
+    origin="lower", cmap="gray", alpha=0.4,
+  )
+  im_wet = ax[0].imshow(
+    xr.where(ndvi_interp["NDVI-lagoon"]<ndvi_thr, ndvi_interp["NDVI-lagoon"], np.nan).values,
+    interpolation="none",
+    origin="lower", cmap="Blues", alpha=0.8,
+  )
+  im_ch4 = ax[0].imshow(
+    ds_binsmean["CH4 (ppm)"].values,
+    interpolation="none",
+    origin="lower", cmap="hot"
+  )
+
+  # From binned dataset
+  ndvi["NDVI-lagoon"][::10,::10].plot(ax=ax[1],cmap="gray")
+  ax[1].collections[0].colorbar.remove()
+  ds_binsmean["CH4 (ppm)"].plot(ax=ax[1], cmap="hot")
+
+  # Finishing touches image plot
+  ax[0].set_axis_off()
+  ax[0].set_title("Images converted from binned dataset")
+  plt.colorbar(im_ch4, cax=cax_right, label="CH4 $[\\mathrm{ppm}]$")
+  plt.colorbar(im_ndvi, cax=cax_bot, label="NDVI", orientation="horizontal")
+
+  # Finnishing touches binplot
+  ax[1].set_xlabel("x [m]"); ax[1].set_ylabel("y [m]");
+  ax[1].set_title("From the binned dataset")
+  fig.tight_layout()
+  fig.savefig(os.getcwd() + "/concentration_image_flight19.png")
+"""
