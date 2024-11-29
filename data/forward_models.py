@@ -40,18 +40,32 @@ def ADE_3D_homowind3D_homodiff3D_finite_lifetime_multipleDiracSources(
   # check that source parameters have same length
   assert source_loc.shape[-1] == rates.shape[-1]
  
-  # common variavles
+  # common variables
   shape = (3, pos.shape[-1], source_loc.shape[-1],)
-  source_loc = np.repeat(source_loc, pos.shape[-1], axis=-1).reshape(shape)
-  pos = np.repeat(pos, source_loc.shape[-1], axis=-1).reshape(shape)
+  nanmat = np.ones(shape)*np.nan
+  
+  # Fill the source locations correctly
+  sltemp = nanmat.copy()
+  for i in range(nanmat.shape[1]): sltemp[:,i] = source_loc
+  source_loc = sltemp; del sltemp
+
+  # Fill the measurement positions correctly
+  postemp = nanmat.copy()
+  for i in range(nanmat.shape[-1]): postemp[:,:,i] = pos
+  pos = postemp; del postemp
+  # compute the l2norm of r-r0
   l2pos_sourceloc = np.linalg.norm(pos - source_loc,axis=0, ord=2)
 
   # First term
-  term1 = rates / ( 4 * np.pi * coeff_diffusion * l2pos_sourceloc )
-
+  #term1 = rates / ( 4 * np.pi * coeff_diffusion * l2pos_sourceloc )
+  logterm1 = np.log(rates) - np.log( 4 * np.pi * coeff_diffusion * l2pos_sourceloc) 
+  
   # Driftterm
   # NOTE the shapes must be pos = (3, Npos), souce_loc = (3, Ns) and windspeed = (3)
-  term2 = np.exp( -np.einsum("ijk,i->jk", pos - source_loc, windspeed ) / 2 / coeff_diffusion )
+  # e^(- (r - r0) dot V  )
+  rVdotprod = np.einsum("ijk,i->jk", pos - source_loc, windspeed )
+  #term2 = np.exp( rVdotprod/ 2 / coeff_diffusion )
+  logterm2 = rVdotprod/ 2 / coeff_diffusion 
 
   # compute lambda the characteristic transport distance
   V = np.linalg.norm(windspeed, ord=2)
@@ -60,10 +74,13 @@ def ADE_3D_homowind3D_homodiff3D_finite_lifetime_multipleDiracSources(
   charlength = np.sqrt( difflength / (1 + diff_vs_drift) )
   
   # Exponential from source term (diffusion)
-  term3 = np.exp( - l2pos_sourceloc / charlength)
+  #term3 = np.exp( - l2pos_sourceloc / charlength)
+  logterm3 = - l2pos_sourceloc / charlength
   
   # multiply to get concentration
-  concentration = (term1 * term2 * term3).sum(axis=-1)
+  #conc_sources = term1 * term2 * term3 
+  conc_sources = np.exp( logterm1 + logterm2 + logterm3) 
+  concentration = conc_sources.sum(axis=-1)
   return concentration
 
 

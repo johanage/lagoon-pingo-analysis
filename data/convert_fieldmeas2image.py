@@ -9,7 +9,8 @@ from xarray.groupers import BinGrouper
 import numpy as np
 from matplotlib import pyplot as plt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
-
+from matplotlib.colors import LogNorm
+import torch
 
 # Define file path
 fpath = os.path.join(os.getcwd(), "svalbard_merged.nc")
@@ -45,16 +46,17 @@ if __name__ == "__main__":
   # 1. Define domain and georeference the pixels
   xlim = [-10, float(ds_case["x"].max()) + 10]
   ylim = [-10, float(ds_case["y"].max()) + 10]
-  # divide domain into 100x100 pixels
-  xbins = np.linspace(xlim[0], xlim[1], 101)
-  ybins = np.linspace(ylim[0], ylim[1], 101)
+  # divide domain into NxN pixels
+  N = 256
+  xbins = np.linspace(xlim[0], xlim[1], N + 1)
+  ybins = np.linspace(ylim[0], ylim[1], N + 1)
   # NOTE the order of grouping determines the orientation of the image
   #      from taking the mean of the bins
   gbins = ds_case.groupby(y=BinGrouper(bins=ybins), x=BinGrouper(bins=xbins))
   ds_binsmean = gbins.mean()
-  ix = (100 * ds_binsmean["ix"]/x.size).astype(int)
+  ix = (N * ds_binsmean["ix"]/x.size).astype(int)
   ix = xr.where(ix >= 0, ix, None )
-  iy = (100 * ds_binsmean["iy"]/y.size).astype(int)
+  iy = (N * ds_binsmean["iy"]/y.size).astype(int)
   iy = xr.where(iy >= 0, iy, None )
   # 2. Define segments that should be considered as sources.
   # NOTE use NVDI below some threshold to define wet areas
@@ -116,21 +118,28 @@ if __name__ == "__main__":
   assert (slocx.shape == slocy.shape) & (slocy.shape == slocz.shape)
   # make source position vector
   sourcemask = ~np.isnan(slocx)
-  sourcepos = np.ones( (3,sourcemask.sum())) 
+  sourcepos = np.ones( (3,sourcemask.sum())) * np.nan 
   sourcepos[0] = slocx[sourcemask]
   sourcepos[1] = slocy[sourcemask]
   sourcepos[2] = slocz[sourcemask] 
   
+  # Complete surface data
+  surface = np.nan * np.ones( (3, N**2) )
+  surface[0] = mg_xmids.ravel()
+  surface[1] = mg_ymids.ravel()
+  surface[2] = dsm_interp["DSM-lagoon"].values.ravel()
+
+
   # get measurement positions
   # TODO restructure code for more efficiency and remove redundant variables
   posx = xr.where(
     ds_binsmean["CH4 (ppm)"].notnull(),
-    xmids,
+    mg_xmids,
     np.nan,
   ).values
   posy = xr.where(
     ds_binsmean["CH4 (ppm)"].notnull(),
-    ymids,
+    mg_ymids,
     np.nan,
   ).values
   posz = xr.where(
@@ -139,51 +148,64 @@ if __name__ == "__main__":
     ds_binsmean["OSD.height [m]"] + 32, 
     np.nan,
   ).values
+  
+  # Fully sampled domain
+  posmask = np.ones((N,N)).astype(bool)
   #posmask = ~np.isnan(posx)
-  posmask = np.ones((100,100)).astype(bool)
-  #pos = np.ones( (3,posmask.sum()))*np.nan
-  pos = np.ones( (3,100**2) )*np.nan
-  #pos[0] = posx[posmask]
+  pos = np.ones( (3,N**2) )*np.nan
   pos[0] = mg_xmids.ravel()
-  #pos[1] = posy[posmask]
   pos[1] = mg_ymids.ravel()
-  #pos[2] = posz[posmask]
-  pos[2] = np.ones(mg_xmids.shape).ravel()*44 # 12 flight height above surface and 32m is the alt according to the DSM
+  # 12 flight height above surface and 32m is the alt according to the DSM
+  pos[2] = np.ones(mg_xmids.shape).ravel()*44 
+  breakpoint()  
+  # Sampling trajectory of 19th flight
+  """
+  posmask = ~np.isnan(posx)
+  pos = np.ones( (3,posmask.sum()))*np.nan
+  pos[0] = posx[posmask]
+  pos[1] = posy[posmask]
+  pos[2] = posz[posmask]
+  """
   # predict using the vergassola analytical solution to stationary ADE
-  init_rate = 1e4
-  sourcesel = np.arange(len(sourcerates[sourcemask]))[-1:]
-  # TODO fix shifts in the concentration dispersion
-  # TODO fix the weirdly flipped coordinate system of the windspeed
+  init_rate = 5e5
+  sourcesel = np.arange(len(sourcerates[sourcemask]))#[-1:]
+  init_sourcerates = init_rate * sourcerates[sourcemask][sourcesel]
+  
   # TODO compare the extended vergassola with original single source + Vy
   pred_ch4 = vergassola(
     pos               = pos,
-    rates             = init_rate * sourcerates[sourcemask][sourcesel],
+    rates             = init_sourcerates,
     particle_lifetime = 1e0,
     coeff_diffusion   = 5,
-    windspeed         = np.array([5,5,0]),
+    windspeed         = np.array([4,-4,0]),
     source_loc        = sourcepos[:,sourcesel],
   )
   # make index grid NOTE mgrid outputs indices increasing along vertical axis first
-  iy, ix = np.mgrid[0:100,0:100]
+  iy, ix = np.mgrid[0:N,0:N]
 
   # Put the prediction data into geoloc and image format
   ds_binsmean["pred_vergassola_ch4"] = xr.full_like(ds_binsmean["CH4 (ppm)"], np.nan)
   pred_img = ix*np.nan 
-  pred_img[posmask] = pred_ch4
+  pred_img[posmask] = pred_ch4[posmask.ravel()]
   ds_binsmean["pred_vergassola_ch4"] = (("y_bins", "x_bins"), pred_img )
   
   # plot to check difference
   fig, ax = plt.subplots(1,2, figsize=(10,5))
-  # set titles
-  ax[0].set_title("Prediction image format")
-  ax[1].set_title("Prediction geoloc format")
+  
   # make axes for colorbars
   divider0 = make_axes_locatable(ax[0])
   divider1 = make_axes_locatable(ax[1])
   cax0 = divider0.append_axes("right", size="5%", pad=0.05)
   cax1 = divider1.append_axes("right", size="5%", pad=0.05)
+  
   # plot the image format data
-  impred = ax[0].imshow(pred_img, origin="lower")
+  impred = ax[0].imshow(
+    pred_img, 
+    norm=LogNorm(vmin=1e-4,vmax=1e2), 
+    origin="lower",
+    interpolation="none",
+  )
+  
   # plot source locations
   ax[0].scatter(
     ix[sourcemask][sourcesel], 
@@ -191,7 +213,10 @@ if __name__ == "__main__":
     s=3, color="red", marker="X", label = "Source(s)"
   )
   # plot the geolocalised data
-  geopred = ds_binsmean["pred_vergassola_ch4"].plot(ax=ax[1])
+  geopred = ds_binsmean["pred_vergassola_ch4"].plot(
+    ax=ax[1], 
+    norm=LogNorm(vmin=1e-4,vmax=1e2),
+  )
   ax[1].collections[0].colorbar.remove()
   # plot source locations
   ax[1].scatter(
@@ -199,9 +224,14 @@ if __name__ == "__main__":
     sourcepos[1,sourcesel], 
     s=3, color="red", marker="X", label = "Source(s)"
   )
-  # make coorbars and finishing touches
-  plt.colorbar(impred,  cax = cax0)
-  plt.colorbar(geopred, cax = cax1)
+  
+  # set titles
+  ax[0].set_title("Prediction image format")
+  ax[1].set_title("Prediction geoloc format")
+  
+  # make colorbars and finishing touches
+  plt.colorbar(impred,  cax = cax0 )
+  plt.colorbar(geopred, cax = cax1, norm=LogNorm() )
   [a.legend() for a in ax]
   fig.tight_layout()
   fig.show()
