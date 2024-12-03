@@ -12,7 +12,7 @@ def plot_scatter(
   xref  : float,
   yref  : float,
   fn_bg : str = "NDVI-lagoon.zarr",
-  nvdi_threshold : float = 0.,
+  nvdi_threshold : float = -0.2,
 ):
   fig, ax = plt.subplots(1,1, figsize=(10,10))
   divider = make_axes_locatable(ax)
@@ -43,7 +43,7 @@ def plot_scatter(
 
   # Scatter plot of var at hor coord x,y
   scatplot = ax.scatter(x-xref, y-yref, c=var, alpha=0.5, s=2*var/var.max(), cmap="hot", label="CH4 [ppm]")
-  plt.colorbar(scatplot, cax=cax_right, label="CH4 $[\mathrm{ppm}]$")
+  plt.colorbar(scatplot, cax=cax_right, label="CH4 $[\\mathrm{ppm}]$")
   plt.colorbar(nvdiplot, cax=cax_bot, label="NDVI", orientation="horizontal")
   
   # adjust the appearance of the plot
@@ -51,6 +51,7 @@ def plot_scatter(
   ax.xaxis.set_ticks_position("top")
   ax.set_xlim((x-xref).min()-10, (x-xref).max()+10)
   ax.set_ylim((y-yref).min()-10, (y-yref).max()+10)
+  ax.set_xlabel("x [m]"); ax.set_ylabel("y [m]");
   return fig
 
 #TODO fix this

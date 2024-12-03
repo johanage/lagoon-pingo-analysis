@@ -31,7 +31,7 @@ ds_case["ix"] = xr.zeros_like(x) + np.arange(x.size)
 ds_case["iy"] = xr.zeros_like(y) + np.arange(y.size)
 
 if __name__ == "__main__":
-  """
+  #"""
   fig = plot_scatter(
     x     = x,
     y     = y,
@@ -41,7 +41,7 @@ if __name__ == "__main__":
     fn_bg = "NDVI-lagoon.zarr",
   )
   fig.savefig(os.getcwd() + "/test.png")
-  """ 
+  #""" 
   # TODO Conversion from point data to grayscale (single channel) images
   # 1. Define domain and georeference the pixels
   xlim = [-10, float(ds_case["x"].max()) + 10]
@@ -150,14 +150,13 @@ if __name__ == "__main__":
   ).values
   
   # Fully sampled domain
-  posmask = np.ones((N,N)).astype(bool)
-  #posmask = ~np.isnan(posx)
-  pos = np.ones( (3,N**2) )*np.nan
-  pos[0] = mg_xmids.ravel()
-  pos[1] = mg_ymids.ravel()
+  #posmask = np.ones((N,N)).astype(bool)
+  posmask = ~np.isnan(posx)
+  pos = np.ones( (3, N**2)) * np.nan
+  pos[0][posmask.ravel()] = mg_xmids[posmask].ravel()
+  pos[1][posmask.ravel()] = mg_ymids[posmask].ravel()
   # 12 flight height above surface and 32m is the alt according to the DSM
-  pos[2] = np.ones(mg_xmids.shape).ravel()*44 
-  breakpoint()  
+  pos[2][posmask.ravel()] = posz[posmask]#np.ones(mg_xmids.shape)[posmask].ravel()*44 
   # Sampling trajectory of 19th flight
   """
   posmask = ~np.isnan(posx)
@@ -201,7 +200,7 @@ if __name__ == "__main__":
   # plot the image format data
   impred = ax[0].imshow(
     pred_img, 
-    norm=LogNorm(vmin=1e-4,vmax=1e2), 
+    norm=LogNorm(vmin=1e-4,vmax=1e3), 
     origin="lower",
     interpolation="none",
   )
@@ -212,10 +211,12 @@ if __name__ == "__main__":
     iy[sourcemask][sourcesel], 
     s=3, color="red", marker="X", label = "Source(s)"
   )
+  ax[0].set_axis_off()
+
   # plot the geolocalised data
   geopred = ds_binsmean["pred_vergassola_ch4"].plot(
     ax=ax[1], 
-    norm=LogNorm(vmin=1e-4,vmax=1e2),
+    norm=LogNorm(vmin=1e-4,vmax=1e3),
   )
   ax[1].collections[0].colorbar.remove()
   # plot source locations
@@ -224,18 +225,32 @@ if __name__ == "__main__":
     sourcepos[1,sourcesel], 
     s=3, color="red", marker="X", label = "Source(s)"
   )
-  
+  ax[1].set_xlabel("x [m]")
+  ax[1].set_ylabel("y [m]")
   # set titles
   ax[0].set_title("Prediction image format")
   ax[1].set_title("Prediction geoloc format")
   
   # make colorbars and finishing touches
   plt.colorbar(impred,  cax = cax0 )
-  plt.colorbar(geopred, cax = cax1, norm=LogNorm() )
+  plt.colorbar(geopred, cax = cax1 )
   [a.legend() for a in ax]
   fig.tight_layout()
   fig.show()
   breakpoint()
+  
+  # Make 3D plot of situation
+  f3d, a = plt.subplots(subplot_kw = {"projection" : "3d"})
+  # plot the sampling trajectory of the drone
+  meas = a.scatter(pos[0], pos[1], pos[2], c = pred_ch4, cmap="hot", norm=LogNorm(vmin=1e-4,vmax=1e3))
+  plt.colorbar(meas)
+  # plot the surface
+  a.plot_surface(surface[0].reshape(N,N),surface[1].reshape(N,N),surface[2].reshape(N,N), cmap="grey",alpha=0.5, rstride=20)
+  # plot the source locations
+  #a.scatter(slocx,slocy,slocz,cmap="Blues")
+  a.plot_surface(slocx,slocy,slocz,rstride=5,color="blue")
+  a.set_xlabel("x [m]"); a.set_ylabel("y [m]"); a.set_zlabel("z [m]");
+  plt.show()
 
   # TODO Test prior based on Gaussian plume model based on source location
   # TODO Play with different source strenghts (e.g. 30 ppm as measured by Geert) 
