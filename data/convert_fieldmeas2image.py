@@ -32,14 +32,24 @@ ds_case["iy"] = xr.zeros_like(y) + np.arange(y.size)
 
 if __name__ == "__main__":
   #"""
-  fig = plot_scatter(
+  fig = plt.figure()
+  ax = fig.add_subplot(1,2,1) 
+  ax = plot_scatter(
     x     = x,
     y     = y,
     var   = ch4,
     xref  = xref,
     yref  = yref,
     fn_bg = "NDVI-lagoon.zarr",
+    ax    = ax,
   )
+  # Wind speed arrow
+  ax[0].arrow(2, 240, 15, -15, width = 3, color="black")
+  ax[0].annotate("Wind speed", xy=(2,240), xytext=(4,240), fontsize="large")
+  # North arrow
+  ax[0].arrow(240, 220, 0, 15, width = 3, color="black")
+  ax[0].annotate("N", xy=(240,220), xytext=(240,215), fontsize="xx-large")
+  breakpoint()
   fig.savefig(os.getcwd() + "/test.png")
   #""" 
   # TODO Conversion from point data to grayscale (single channel) images
@@ -84,13 +94,6 @@ if __name__ == "__main__":
   dsm_interp = dsm.interp(X=xmids, Y=ymids)
   # Test Vergassola model
   from forward_models import ADE_3D_homowind3D_homodiff3D_finite_lifetime_multipleDiracSources as vergassola
-  # NOTE the function name includes all assumptions for clarity
-  """
-  dummypos       = np.einsum("ij,j->ij", np.ones((3,10)), np.logspace(0,1,10))
-  dummysourceloc = np.zeros((3,5))
-  dummyrates     = np.ones((5,))*1000
-  dummywind      = np.ones((3,))*1
-  """
   # Detmermine initial source rates by setting
   # - initial rate
   sourcerates = xr.where(
@@ -128,7 +131,6 @@ if __name__ == "__main__":
   surface[0] = mg_xmids.ravel()
   surface[1] = mg_ymids.ravel()
   surface[2] = dsm_interp["DSM-lagoon"].values.ravel()
-
 
   # get measurement positions
   # TODO restructure code for more efficiency and remove redundant variables
@@ -187,7 +189,22 @@ if __name__ == "__main__":
   pred_img = ix*np.nan 
   pred_img[posmask] = pred_ch4[posmask.ravel()]
   ds_binsmean["pred_vergassola_ch4"] = (("y_bins", "x_bins"), pred_img )
-  
+ 
+  # Make 3D plot of situation
+  #f3d, a = plt.subplots(subplot_kw = {"projection" : "3d"})
+  a = fig.add_subplot(1,2,2,projection="3d")
+  # plot the sampling trajectory of the drone
+  meas = a.scatter(pos[0], pos[1], pos[2], c = pred_ch4, cmap="hot", norm=LogNorm(vmin=1e-4,vmax=1e3))
+  plt.colorbar(meas, label="# particles / $\\mathrm{m}^3$")
+  # plot the surface
+  a.plot_surface(surface[0].reshape(N,N),surface[1].reshape(N,N),surface[2].reshape(N,N), cmap="grey",alpha=0.5, rstride=20)
+  # plot the source locations
+  a.plot_surface(slocx,slocy,slocz,rstride=5,color="blue")
+  a.set_xlabel("x [m]"); a.set_ylabel("y [m]"); a.set_zlabel("z [m]");
+  plt.show()
+  breakpoint()
+
+
   # plot to check difference
   fig, ax = plt.subplots(1,2, figsize=(10,5))
   
@@ -239,19 +256,48 @@ if __name__ == "__main__":
   fig.show()
   breakpoint()
   
-  # Make 3D plot of situation
-  f3d, a = plt.subplots(subplot_kw = {"projection" : "3d"})
-  # plot the sampling trajectory of the drone
-  meas = a.scatter(pos[0], pos[1], pos[2], c = pred_ch4, cmap="hot", norm=LogNorm(vmin=1e-4,vmax=1e3))
-  plt.colorbar(meas)
-  # plot the surface
-  a.plot_surface(surface[0].reshape(N,N),surface[1].reshape(N,N),surface[2].reshape(N,N), cmap="grey",alpha=0.5, rstride=20)
-  # plot the source locations
-  #a.scatter(slocx,slocy,slocz,cmap="Blues")
-  a.plot_surface(slocx,slocy,slocz,rstride=5,color="blue")
-  a.set_xlabel("x [m]"); a.set_ylabel("y [m]"); a.set_zlabel("z [m]");
-  plt.show()
+  # plot discretisation
+  fig, ax = plt.subplots(1,2,figsize=(10,5))
+  divider = make_axes_locatable(ax[0])
+  cax_right = divider.append_axes("right", size="5%", pad=0.05)
+  cax_bot = divider.append_axes("bottom", size="5%", pad=0.05)
+  # From image dataset
+  im_ndvi = ax[0].imshow(
+    ndvi_interp["NDVI-lagoon"].values,
+    interpolation="none",
+    origin="lower", cmap="gray", alpha=0.4,
+  )
+  im_wet = ax[0].imshow(
+    xr.where(ndvi_interp["NDVI-lagoon"]<ndvi_thr, ndvi_interp["NDVI-lagoon"], np.nan).values,
+    interpolation="none",
+    origin="lower", cmap="Blues", alpha=0.8,
+  )
+  im_ch4 = ax[0].imshow(
+    ds_binsmean["CH4 (ppm)"].values,
+    interpolation="none",
+    origin="lower", cmap="hot"
+  )
 
+  # From binned dataset
+  ndvi["NDVI-lagoon"][::10,::10].plot(ax=ax[1],cmap="gray")
+  ax[1].collections[0].colorbar.remove()
+  breakpoint() 
+  ax[1].scatter(ds_case["x"].values, ds_case["y"].values, c=ch4.values, s=5, cmap="hot")
+  ax[1].set_xlim(-10,ds_binsmean["x"].max())
+  ax[1].set_ylim(-10,ds_binsmean["y"].max())
+
+  # Finishing touches image plot
+  ax[0].set_axis_off()
+  ax[0].set_title("Images converted from binned dataset")
+  plt.colorbar(im_ch4, cax=cax_right, label="CH4 $[\\mathrm{ppm}]$")
+  plt.colorbar(im_ndvi, cax=cax_bot, label="NDVI", orientation="horizontal")
+
+  # Finnishing touches binplot
+  ax[1].set_xlabel("x [m]"); ax[1].set_ylabel("y [m]");
+  ax[1].set_title("Original dataset")
+  fig.tight_layout()
+  fig.savefig(os.getcwd() + "/concentration_image_flight19.png")
+  breakpoint()
   # TODO Test prior based on Gaussian plume model based on source location
   # TODO Play with different source strenghts (e.g. 30 ppm as measured by Geert) 
   # NOTE GP model is unpractical considering multiple sources as it requires rotation of the coordsys 

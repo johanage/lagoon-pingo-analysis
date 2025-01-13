@@ -1,3 +1,4 @@
+
 # Implementation of algorithm from http://stackoverflow.com/a/22640362/6029703
 # Code from: https://gist.github.com/ximeg/587011a65d05f067a29ce9c22894d1d2
 import numpy as np, xarray as xr, pandas as pd
@@ -245,8 +246,13 @@ def correct_windspeed(
   - S->N : y>0 as std. trisonica cfg. logs V>0 in this direction
   - W->E : x>0 as std. trisonica cfg. logs U>0 in this direction
   - Up   : z>0, note that the DJI flight logger has Up : z<0
+ 
+  Algorithm
+  1. Rotate ground-reference drone velocity to body-ref. vel. because the anemometer is mounted such that N points in the flight direction.
+  2. State summation: rotated drone speed + angular velocity + drone speed. Note that the last + sign is important.
+  3. Inverse rotation of the summed state.
 
-  NOTE: the drone is moving in the direction of y>0 & V>0
+  NOTE: the drone starts moving in the direction of y>0 & V>0
 
   """
   # Define ones and zeros to be used as elements in the rotation matrices
@@ -311,16 +317,15 @@ def correct_windspeed(
   mu_roll.loc[:,roll.tfs[1]:]   = grad_firstorder(roll.rolling(tfs=tavg).mean().values,  time) * rotation_radius
   
   # 0.2 Sum the components of the state
-  state = np.array([umeas, vmeas, wmeas]) + np.array([mu_pitch, -mu_roll, mu_yaw]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS])
+  state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) #+ np.array([mu_pitch, -mu_roll, mu_yaw])
   # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
   rot1 = np.einsum("ijkl,jkl->ikl", R01,state)
   rot2 = np.einsum("ijkl,jkl->ikl", R12,rot1)
   urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", R23,rot2)
   
   # 2. correct for the drone velocities
-  # NOTE drone velocities is with respect to the ground (GRS)
-  ucorr = urot + zeros#vx_drone
-  vcorr = vrot + zeros#vy_drone
-  wcorr = wrot + zeros#vz_drone
+  ucorr = urot + zeros
+  vcorr = vrot + zeros
+  wcorr = wrot + zeros
   
   return ucorr, vcorr, wcorr

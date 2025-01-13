@@ -274,37 +274,6 @@ Uprime = ds_trisonica["U"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_
 Vprime = ds_trisonica["V"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Wprime = ds_trisonica["W"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 Sprime = ds_trisonica["S"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-# NOTE +180 deg / pi radians because WD is where the wind is coming from
-wdrad_tris = 2*np.pi*( (ds_trisonica["D"])%360)/360
-wdrad = wdrad_tris.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-
-# Computed from wind speed magnitude and wind direction 
-Ucomp = ds_trisonica["S"]*np.sin(wdrad)
-Uprime_comp = Ucomp.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-Vcomp = ds_trisonica["S"]*np.cos(wdrad)
-Vprime_comp = Vcomp.interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-wdrad_corr = (yaw + wdrad) % (2*np.pi) # Trisonica wind speed components 
-
-# Double check velocity components in quiver plot
-# iplot = 0
-#plt.quiver(xpos.isel(flight_frec=iplot), ypos.isel(flight_frec=iplot), xSpeed.isel(flight_frec=iplot), ySpeed.isel(flight_frec=iplot), xpos.isel(flight_frec=iplot).tfs.astype(float), angles=360/2/np.pi*wdrad_corr.isel(flight_frec=iplot), scale=100); plt.show()
-
-# Double check wind direction correction
-#yaw.isel(flight_frec=0).plot(); wdrad.isel(flight_frec=0).plot(); wdrad_corr.isel(flight_frec=0).plot(); plt.show()
-
-# Compute the wind speed components in the horizontal plane
-Utrue = xr.apply_ufunc(
-  lambda u,v,yaw,roll : (u*np.cos(yaw) + v*np.sin(yaw))*np.cos(roll),
-  Uprime, Vprime, wdrad_corr, roll,
-)
-Vtrue = xr.apply_ufunc(
-  lambda u,v,yaw,pitch : (v*np.cos(yaw) - u*np.sin(yaw))*np.cos(pitch), 
-  Uprime, Vprime, wdrad_corr, pitch,
-)
-
-# Correct the wind speed wrt the drone velocity
-Ucorr2d = Utrue + xSpeed
-Vcorr2d = Vtrue + ySpeed
 
 from timeseries_tools import correct_windspeed
 # TODO determine the alignment of the axis wrt to the rotation angles
@@ -321,9 +290,12 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
   umeas    = Uprime.rolling(tfs=2).mean(),
   vmeas    = Vprime.rolling(tfs=2).mean(),
   wmeas    = Wprime.rolling(tfs=2).mean(),
-  vx_drone = signs_dronevel*xSpeed,
-  vy_drone = -signs_dronevel*ySpeed,
-  vz_drone = signs_dronevel*zSpeed,
+  #vx_drone = signs_dronevel*xSpeed,
+  vx_drone = xSpeed,
+  #vy_drone = -signs_dronevel*ySpeed,
+  vy_drone = ySpeed,
+  #vz_drone = signs_dronevel*zSpeed,
+  vz_drone = zSpeed,
   yaw      = yaw_tris,
   #yaw      = (yaw + yaw_tris)%(2*np.pi),
   pitch    = pitch_tris,
@@ -337,7 +309,9 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
 
 
 # Plot and compare wind speed components
-fig, ax = plt.subplots(1,1)
+fig, axs = plt.subplots(1,2)
+ax = axs[0]
+axu = axs[1]
 iflight = 0
 # GRS wind speed components
 Uprime.isel(flight_frec=iflight).plot(label="U'", ax=ax)
@@ -345,8 +319,8 @@ Vprime.isel(flight_frec=iflight).plot(label="V'", ax=ax)
 Sprime.isel(flight_frec=iflight).plot(label="S'", ax=ax)
 ax.axhline(Sprime.isel(flight_frec=iflight).mean(), ls="dashed", color="green", label="S'-mean")
 # GRS drone velocity components
-#xSpeed.isel(flight_frec=iflight).plot(label="Drone xSpeed", ax=ax)
-#ySpeed.isel(flight_frec=iflight).plot(label="Drone ySpeed", ax=ax)
+xSpeed.isel(flight_frec=iflight).plot(label="Drone xSpeed", ax=ax)
+ySpeed.isel(flight_frec=iflight).plot(label="Drone ySpeed", ax=ax)
 # Corrected GRS wind speed components
 Ucorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Ucorr 10roll", ax=ax)
 Vcorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Vcorr 10roll", ax=ax)
@@ -356,15 +330,19 @@ Vcorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Vcorr 10roll"
 ax.axhline(3.225, ls="dashed", color="black", label="Utrue")
 ax.axhline(0.25,  ls="dashed", color="grey", label="Vtrue")
 ax.set_ylim(-10,10)
-fig.legend()
+
+# Lower axis: angle info
+yaw_tris.isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
+pitch_tris.isel(flight_frec=iflight).plot(label="Pitch", ax=axu)
+roll_tris.isel(flight_frec=iflight).plot(label="Roll", ax=axu)
+ax.legend()
+axu.legend()
 fig.tight_layout()
 fig.show()
 
 breakpoint()
 
 # TODO compare the windspeed directions with MET's historical data from the Frost API
-
-
 
 # ------ Sanity check: visualise the wind direction as a vector at drone positions -----
 from plot_tools import plot_windvector_at_pos

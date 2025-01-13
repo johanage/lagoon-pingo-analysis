@@ -13,8 +13,10 @@ def plot_scatter(
   yref  : float,
   fn_bg : str = "NDVI-lagoon.zarr",
   nvdi_threshold : float = -0.2,
+  ax    : plt.axis = None,
 ):
-  fig, ax = plt.subplots(1,1, figsize=(10,10))
+  if ax is None:
+    fig, ax = plt.subplots(1,1, figsize=(10,10))
   divider = make_axes_locatable(ax)
   cax_right = divider.append_axes("right", size="5%", pad=0.05)
   cax_bot = divider.append_axes("bottom", size="5%", pad=0.05)
@@ -52,7 +54,9 @@ def plot_scatter(
   ax.set_xlim((x-xref).min()-10, (x-xref).max()+10)
   ax.set_ylim((y-yref).min()-10, (y-yref).max()+10)
   ax.set_xlabel("x [m]"); ax.set_ylabel("y [m]");
-  return fig
+  if ax is None: out = (fig, ax)
+  else: out = (ax,)
+  return out
 
 #TODO fix this
 """
