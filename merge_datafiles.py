@@ -290,14 +290,11 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
   umeas    = Uprime.rolling(tfs=2).mean(),
   vmeas    = Vprime.rolling(tfs=2).mean(),
   wmeas    = Wprime.rolling(tfs=2).mean(),
-  #vx_drone = signs_dronevel*xSpeed,
   vx_drone = xSpeed,
-  #vy_drone = -signs_dronevel*ySpeed,
   vy_drone = ySpeed,
-  #vz_drone = signs_dronevel*zSpeed,
   vz_drone = zSpeed,
-  yaw      = yaw_tris,
-  #yaw      = (yaw + yaw_tris)%(2*np.pi),
+  #yaw      = yaw,
+  yaw      = (yaw + yaw_tris)%(2*np.pi),
   pitch    = pitch_tris,
   #pitch    = roll_tris,
   roll     = roll_tris,
@@ -332,7 +329,8 @@ ax.axhline(0.25,  ls="dashed", color="grey", label="Vtrue")
 ax.set_ylim(-10,10)
 
 # Lower axis: angle info
-yaw_tris.isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
+( (yaw + yaw_tris)%(2*np.pi) ).isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
+#yaw.isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
 pitch_tris.isel(flight_frec=iflight).plot(label="Pitch", ax=axu)
 roll_tris.isel(flight_frec=iflight).plot(label="Roll", ax=axu)
 ax.legend()

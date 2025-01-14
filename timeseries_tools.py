@@ -260,48 +260,53 @@ def correct_windspeed(
   zeros = xr.zeros_like(yaw)
   # ---------- Define rotation matrices for forward rotation ------------
   # rotation around z-axis (in yaw direction)
-  fR01 = np.array([
-    [np.cos(yaw), np.sin(yaw), zeros],
-    [-np.sin(yaw), np.cos(yaw),  zeros],
+  fRz = np.array([
+    [ np.cos(yaw), -np.sin(yaw), zeros],
+    [np.sin(yaw), np.cos(yaw),  zeros],
     [      zeros,       zeros,   ones],
   ])
   # rotation around x-axis (in pitch direction)
-  fR12 = np.array([
-    [np.cos(pitch),  zeros, -np.sin(pitch)],
-    [        zeros,   ones,         zeros],
-    [np.sin(pitch), zeros, np.cos(pitch)],
-  ])
-  # rotation around y-axis (in roll direction)
-  fR23 = np.array([
-    [ones,         zeros,         zeros],
-    [zeros, np.cos(roll),  np.sin(roll)],
-    [zeros, -np.sin(roll),  np.cos(roll)],
-  ])
-  # Rotate the drone velocity components into body ref. sys. of sensor
-  vdrone = np.array([vx_drone, vy_drone, vz_drone])
-  frot1 = np.einsum("ijkl,jkl->ikl", fR01,vdrone)
-  frot2 = np.einsum("ijkl,jkl->ikl", fR12,frot1)
-  vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fR23,frot2)
-  
-  # ---------- Define rotation matrices for inverse rotation ------------
-  
-  # rotation around z-axis (in yaw direction)
-  R01 = np.array([
-    [np.cos(yaw), -np.sin(yaw),  zeros],
-    [np.sin(yaw),  np.cos(yaw),  zeros],
-    [      zeros,       zeros,    ones],
-  ])
-  # rotation around x-axis (in pitch direction)
-  R12 = np.array([
+  fRy = np.array([
     [np.cos(pitch),  zeros, np.sin(pitch)],
     [        zeros,   ones,         zeros],
     [-np.sin(pitch), zeros, np.cos(pitch)],
   ])
   # rotation around y-axis (in roll direction)
-  R23 = np.array([
+  fRx = np.array([
     [ones,         zeros,         zeros],
-    [zeros, np.cos(roll),  -np.sin(roll)],
-    [zeros, np.sin(roll),   np.cos(roll)],
+    [zeros,  np.cos(roll),  -np.sin(roll)],
+    [zeros,  np.sin(roll),  np.cos(roll)],
+  ])
+  # Rotate the drone velocity components into body ref. sys. of sensor
+  vdrone = np.array([vx_drone, vy_drone, vz_drone])
+  frot1 = np.einsum("ijkl,jkl->ikl", fRx,vdrone)
+  frot2 = np.einsum("ijkl,jkl->ikl", fRy,frot1)
+  vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fRz,frot2)
+  
+  # sanity check plots
+  plt.plot(vx_droneBRS[0]); plt.show()
+  plt.plot(vy_droneBRS[0]); plt.show()
+  plt.plot(vz_droneBRS[0]); plt.show()
+  breakpoint() 
+  # ---------- Define rotation matrices for inverse rotation ------------
+  
+  # rotation around z-axis (in yaw direction)
+  Rz = np.array([
+    [ np.cos(yaw), np.sin(yaw),  zeros],
+    [-np.sin(yaw), np.cos(yaw),  zeros],
+    [      zeros,       zeros,    ones],
+  ])
+  # rotation around x-axis (in pitch direction)
+  Ry = np.array([
+    [np.cos(pitch),  zeros, -np.sin(pitch)],
+    [        zeros,   ones,         zeros],
+    [np.sin(pitch), zeros,  np.cos(pitch)],
+  ])
+  # rotation around y-axis (in roll direction)
+  Rx = np.array([
+    [ones,         zeros,         zeros],
+    [zeros,  np.cos(roll), np.sin(roll)],
+    [zeros, -np.sin(roll), np.cos(roll)],
   ])
 
   # ------------ Compute the corrections sequentially -----
@@ -318,12 +323,13 @@ def correct_windspeed(
   
   # 0.2 Sum the components of the state
   state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) #+ np.array([mu_pitch, -mu_roll, mu_yaw])
-  # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
-  rot1 = np.einsum("ijkl,jkl->ikl", R01,state)
-  rot2 = np.einsum("ijkl,jkl->ikl", R12,rot1)
-  urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", R23,rot2)
   
-  # 2. correct for the drone velocities
+  # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
+  rot1 = np.einsum("ijkl,jkl->ikl", Rx,state)
+  rot2 = np.einsum("ijkl,jkl->ikl", Ry,rot1)
+  urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", Rz,rot2)
+  
+  # Add zeros to convert from np to xr
   ucorr = urot + zeros
   vcorr = vrot + zeros
   wcorr = wrot + zeros
