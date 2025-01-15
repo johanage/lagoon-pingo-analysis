@@ -19,7 +19,8 @@ keys_to_save = [
   'OSD.xSpeed [m/s]', 'OSD.ySpeed [m/s]', 'OSD.zSpeed [m/s]',  # drone velocity
   'OSD.directionOfTravel', # direction of travel = orientation of drone -> important for correcting wind measurements 
   'WEATHER.windDirection', 'WEATHER.windSpeed [m/s]',          # wind variable estimation
-  'OSD.pitch', 'OSD.roll', 'OSD.yaw',                          # orientation drone 
+  'OSD.pitch', 'OSD.roll', 'OSD.yaw',                          # orientation drone
+  'OSD.flycState', 'OSD.flightAction',                         # misc
 ]
 
 # make an xarray dataset
@@ -35,6 +36,7 @@ for i, x in enumerate(fns):
     #usecols            = keys_to_save,
     decimal            = ",",
   )
+  breakpoint()
   df_temp["datetime"] = pd.to_datetime(
     [
       "%s %s"%( x,y.replace(",",".").replace("p.m.", "PM").replace("a.m.", "AM")) for x,y in zip(

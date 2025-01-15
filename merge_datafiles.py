@@ -242,14 +242,16 @@ ds_trisonica = xr.open_dataset(os.path.join(PATH, "trisonica", "svalbard_trisoni
 # ------------------- Drone GRS -----------------------------
 
 # NOTE phi is the angle wrt true north and in radians
-yaw        = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
-yaw_tris   = 2*np.pi/360*ds_trisonica["D"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-pitch      = 2*np.pi/360*ds_flightrecords["OSD.pitch"].isel(flight_frec = idrone_trisflights)
-pitch_tris = 2*np.pi/360*ds_trisonica["PI"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
-roll       = 2*np.pi/360*ds_flightrecords["OSD.roll"].isel(flight_frec = idrone_trisflights)
-roll_tris  = 2*np.pi/360*ds_trisonica["R0"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+#yaw        = 2*np.pi/360*ds_flightrecords["OSD.directionOfTravel"].isel(flight_frec = idrone_trisflights)
+cdeg2rad = 2*np.pi/360
+yaw = cdeg2rad*ds_flightrecords["OSD.yaw"].isel(flight_frec = idrone_trisflights).rolling(tfs=10).mean()
+winddirection = cdeg2rad*ds_trisonica["D"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+pitch      = cdeg2rad*ds_flightrecords["OSD.pitch"].isel(flight_frec = idrone_trisflights)
+pitch_tris = cdeg2rad*ds_trisonica["PI"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
+roll       = cdeg2rad*ds_flightrecords["OSD.roll"].isel(flight_frec = idrone_trisflights)
+roll_tris  = cdeg2rad*ds_trisonica["R0"].interp_like(ds_flightrecords.tfs).swap_dims({"flight_tris" : "flight_frec"})
 
-# NOTE x is now W->W in the GRS
+# NOTE x is now W->E in the GRS
 xpos = ds_flightrecords["UTM.easting"].isel(flight_frec = idrone_trisflights) 
 xSpeed = ds_flightrecords["OSD.ySpeed [m_s]"].isel(flight_frec = idrone_trisflights) 
 xSpeed_comp = ds_flightrecords["vx_computed"].isel(flight_frec = idrone_trisflights).rolling(tfs=20).mean() 
@@ -293,12 +295,9 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
   vx_drone = xSpeed,
   vy_drone = ySpeed,
   vz_drone = zSpeed,
-  #yaw      = yaw,
-  yaw      = (yaw + yaw_tris)%(2*np.pi),
-  pitch    = pitch_tris,
-  #pitch    = roll_tris,
-  roll     = roll_tris,
-  #roll     = pitch_tris,
+  yaw      = yaw,
+  pitch    = 0*pitch,#_tris,
+  roll     = roll,#_tris,
   # manual measurement of sensor midpoint and drones center of gravity
   rotation_radius = 0.6,
   tavg            = 10,
@@ -306,22 +305,31 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
 
 
 # Plot and compare wind speed components
-fig, axs = plt.subplots(1,2)
-ax = axs[0]
-axu = axs[1]
-iflight = 0
+fig, axs = plt.subplots(2,2)
+ax = axs[0,0]
+axu = axs[1,0]
+axr = axs[0,1]
+axru = axs[1,1]
+iflight = 0#5 #NOTE here you set the flight number in Aeris trisonica numbers
+ifr = 1#11
 # GRS wind speed components
-Uprime.isel(flight_frec=iflight).plot(label="U'", ax=ax)
-Vprime.isel(flight_frec=iflight).plot(label="V'", ax=ax)
-Sprime.isel(flight_frec=iflight).plot(label="S'", ax=ax)
-ax.axhline(Sprime.isel(flight_frec=iflight).mean(), ls="dashed", color="green", label="S'-mean")
+Uprime.isel(flight_frec=iflight).plot(label="U'", ax=ax, alpha=0.7)
+Vprime.isel(flight_frec=iflight).plot(label="V'", ax=ax, alpha=0.7)
+#Wprime.isel(flight_frec=iflight).plot(label="W'", ax=ax)
+#Sprime.isel(flight_frec=iflight).plot(label="S'", ax=ax)
+#ax.axhline(Sprime.isel(flight_frec=iflight).mean(), ls="dashed", color="green", label="S'-mean")
+
 # GRS drone velocity components
-xSpeed.isel(flight_frec=iflight).plot(label="Drone xSpeed", ax=ax)
-ySpeed.isel(flight_frec=iflight).plot(label="Drone ySpeed", ax=ax)
+xSpeed.isel(flight_frec=iflight).plot(label="Drone xSpeed", ax=ax, alpha=0.7)
+ySpeed.isel(flight_frec=iflight).plot(label="Drone ySpeed", ax=ax, alpha=0.7)
+#zSpeed.isel(flight_frec=iflight).plot(label="Drone ySpeed", ax=ax)
+((xSpeed**2 + ySpeed**2)**.5).isel(flight_frec=iflight).plot(label="Drone hor. vel.", ax=ax, alpha=0.7)
+
 # Corrected GRS wind speed components
 Ucorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Ucorr 10roll", ax=ax)
 Vcorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Vcorr 10roll", ax=ax)
 #Wcorr.isel(flight_frec=iflight).plot(label="Wcorr", ax=ax)
+
 # Lines from yr historical database from svalbard airport
 # NOTE yr showd wind from W to WSW (just max 10deg southern comp)
 ax.axhline(3.225, ls="dashed", color="black", label="Utrue")
@@ -329,21 +337,30 @@ ax.axhline(0.25,  ls="dashed", color="grey", label="Vtrue")
 ax.set_ylim(-10,10)
 
 # Lower axis: angle info
-( (yaw + yaw_tris)%(2*np.pi) ).isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
-#yaw.isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
-pitch_tris.isel(flight_frec=iflight).plot(label="Pitch", ax=axu)
-roll_tris.isel(flight_frec=iflight).plot(label="Roll", ax=axu)
+yaw.isel(flight_frec=iflight).plot(label="Yaw", ax=axu)
+pitch.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Pitch drone", ax=axu)
+pitch_tris.isel(flight_frec=iflight).rolling(tfs=20).mean().plot(label="Pitch trisonica", ax=axu)
+roll.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Roll drone", ax=axu)
+roll_tris.isel(flight_frec=iflight).rolling(tfs=20).mean().plot(label="Roll trisonica", ax=axu)
+
+# plot the sampling path of the drone
+axr.scatter(
+  ds_flightrecords.isel(flight_frec=ifr)["UTM.easting"],
+  ds_flightrecords.isel(flight_frec=ifr)["UTM.northing"],
+  c=ds_flightrecords.isel(flight_frec=ifr).tfs,
+)
+
 ax.legend()
 axu.legend()
 fig.tight_layout()
 fig.show()
-
 breakpoint()
 
 # TODO compare the windspeed directions with MET's historical data from the Frost API
 
 # ------ Sanity check: visualise the wind direction as a vector at drone positions -----
 from plot_tools import plot_windvector_at_pos
+""""
 fig = plot_windvector_at_pos(
   xpos = xpos,
   ypos = ypos,
@@ -353,7 +370,7 @@ fig = plot_windvector_at_pos(
   index_flight=0,
   scale = 200,
 )
-
+"""
 # ----------------------------------------------------------------------------
 # ------ Synchronise Aeris MIRA Strato with the drone flight records ---------
 # ----------------------------------------------------------------------------
@@ -525,7 +542,7 @@ iflights_at =[1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22]
 ds_drone_at = ds_flightrecords.loc[{"flight_frec" : iflights_at}].rename({"flight_frec" : "flight"})
 # create merged datset
 ds_merged = xr.merge([ds_aeris,ds_trisonica, ds_drone_at])
-
+breakpoint()
 # rename illegal variable names, e.g. not allowed to use /
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
 

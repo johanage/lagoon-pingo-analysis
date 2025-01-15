@@ -284,11 +284,10 @@ def correct_windspeed(
   vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fRz,frot2)
   
   # sanity check plots
-  plt.plot(vx_droneBRS[0]); plt.show()
-  plt.plot(vy_droneBRS[0]); plt.show()
-  plt.plot(vz_droneBRS[0]); plt.show()
-  breakpoint() 
-  # ---------- Define rotation matrices for inverse rotation ------------
+  #plt.plot(vx_droneBRS[0]); plt.show()
+  #plt.plot(vy_droneBRS[0]); plt.show()
+  #plt.plot(vz_droneBRS[0]); plt.show()
+
   
   # rotation around z-axis (in yaw direction)
   Rz = np.array([
@@ -322,12 +321,19 @@ def correct_windspeed(
   mu_roll.loc[:,roll.tfs[1]:]   = grad_firstorder(roll.rolling(tfs=tavg).mean().values,  time) * rotation_radius
   
   # 0.2 Sum the components of the state
-  state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) #+ np.array([mu_pitch, -mu_roll, mu_yaw])
+  state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) + np.array([mu_pitch, mu_roll, mu_yaw])
+
+  # sanity check plots
+  plt.plot(state[0,0]); plt.show()
+  plt.plot(state[1,0]); plt.show()
+  plt.plot(state[2,0]); plt.show()
+  #breakpoint()
   
   # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
-  rot1 = np.einsum("ijkl,jkl->ikl", Rx,state)
+  # NOTE inverse rotation in reverse order as forward rotations?
+  rot1 = np.einsum("ijkl,jkl->ikl", Rz,state)
   rot2 = np.einsum("ijkl,jkl->ikl", Ry,rot1)
-  urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", Rz,rot2)
+  urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", Rx,rot2)
   
   # Add zeros to convert from np to xr
   ucorr = urot + zeros
