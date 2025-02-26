@@ -279,9 +279,9 @@ def correct_windspeed(
   ])
   # Rotate the drone velocity components into body ref. sys. of sensor
   vdrone = np.array([vx_drone, vy_drone, vz_drone])
-  frot1 = np.einsum("ijkl,jkl->ikl", fRx,vdrone)
+  frot1 = np.einsum("ijkl,jkl->ikl", fRz,vdrone)
   frot2 = np.einsum("ijkl,jkl->ikl", fRy,frot1)
-  vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fRz,frot2)
+  vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fRx,frot2)
   
   # sanity check plots
   #plt.plot(vx_droneBRS[0]); plt.show()
@@ -322,10 +322,14 @@ def correct_windspeed(
   
   # 0.2 Sum the components of the state
   state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) + np.array([mu_pitch, mu_roll, mu_yaw])
+  
+  # ad hoc test adding v-comp of drone vel. twice to against wind section
+  mask_against_wind = state[1]<0
+  #state[1][mask_against_wind] += vy_droneBRS[mask_against_wind]
 
   # sanity check plots
   plt.plot(state[0,0]); plt.show()
-  plt.plot(state[1,0]); plt.show()
+  plt.plot(state[1,0]), plt.plot(mask_against_wind[0]); plt.show()
   plt.plot(state[2,0]); plt.show()
   #breakpoint()
   

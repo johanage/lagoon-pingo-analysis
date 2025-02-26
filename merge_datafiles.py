@@ -296,7 +296,7 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
   vy_drone = ySpeed,
   vz_drone = zSpeed,
   yaw      = yaw,
-  pitch    = 0*pitch,#_tris,
+  pitch    = 2*pitch,#_tris,
   roll     = roll,#_tris,
   # manual measurement of sensor midpoint and drones center of gravity
   rotation_radius = 0.6,
@@ -350,8 +350,24 @@ axr.scatter(
   c=ds_flightrecords.isel(flight_frec=ifr).tfs,
 )
 
-ax.legend()
-axu.legend()
+# plot the corrected winds with the estimated wind from DJI
+# ----- Anemometer corrected ------
+Ucorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Ucorr 10roll", ax=axru)
+Vcorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Vcorr 10roll", ax=axru)
+Wcorr.isel(flight_frec=iflight).rolling(tfs=10).mean().plot(label="Wcorr 10roll", ax=axru)
+# ----- DJI estimated
+Uest_dji = ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windSpeed [m_s]"] * np.sin(ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windDirection"])
+Vest_dji = ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windSpeed [m_s]"] * np.cos(ds_flightrecords.isel(flight_frec=ifr)["WEATHER.windDirection"])
+
+Uest_dji.plot(ax=axru)
+Vest_dji.plot(ax=axru)
+
+[a.legend() for a in axs.ravel()]
+ax.set_ylabel("- [m/s]")
+axr.set_ylabel("Northing [m]")
+axr.set_xlabel("Easting [m]")
+axu.set_ylabel("- [rad]")
+axru.set_ylabel("- [m/s]")
 fig.tight_layout()
 fig.show()
 breakpoint()
