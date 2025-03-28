@@ -374,7 +374,6 @@ axu.set_ylabel("- [rad]")
 axru.set_ylabel("- [m/s]")
 fig.tight_layout()
 fig.show()
-breakpoint()
 
 # TODO compare the windspeed directions with MET's historical data from the Frost API
 
@@ -565,7 +564,18 @@ ds_merged = xr.merge([ds_aeris,ds_trisonica, ds_drone_at])
 # rename illegal variable names, e.g. not allowed to use /
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
 
+for iflight in ds_merged.flight.values:
+  fig, axs = plt.subplots(1,2)
+  scat = axs[0].scatter(
+    ds_merged.isel(flight = iflight)["UTM.easting"], 
+    ds_merged.isel(flight = iflight)["UTM.northing"], 
+    c=ds_merged["CH4 (ppm)"].isel(flight = iflight)
+  )
+  plt.colorbar(scat, ax=axs[0])
+  ds_merged["OSD.height [m]"].isel(flight = iflight).plot(marker = "o", ax=axs[1]); plt.show()
+  fig.tight_layout()
 
+breakpoint()
 # save merged dataset
 ds_merged.to_netcdf(
     #os.path.join(PATH, "svalbard_merged.nc"),
