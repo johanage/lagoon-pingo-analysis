@@ -1,5 +1,11 @@
 import pandas as pd
+import os
 
+# define the root and relevant local directories
+ROOT = "/home/johanfag/"
+local = "Projects/lagoon-pingo-analysis"
+PATH = os.path.join(ROOT, local)
+DATAPATH = os.path.join(PATH, "data")
 # --------------- Split the Trisonica dataset -------------------------
 # -> start with plotting all : in total 11 flights from raw log
 # --> one flight each time the trisonica was turned on and off

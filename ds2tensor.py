@@ -1,0 +1,72 @@
+import config_merge
+import os
+import xarray as xr
+from matplotlib import pyplot as plt
+import torch
+
+ds_merged = xr.open_dataset(os.path.join(config_merge.DATAPATH, "svalbard_merged.nc") )
+# define reference position
+xref = ds_merged["UTM.easting"][9].dropna(dim="tfs").min().values
+yref = ds_merged["UTM.northing"][9].dropna(dim="tfs").min().values
+
+print("x and y ref is : ", xref, yref)
+
+# define keys of DAs to be converted to tensors
+keys_ch4 = [ 
+  "CH4 (ppm)", 'P (mbars)', 'T0 (degC)',                 # gas analyser
+  'T5 (degC)', 'Tgas(degC)', 'Det Bkgd', 'H2O (ppm)',    # gas analyser
+  'S', 'S2', 'D', 'DV', 'U', 'V', 'W', 'T',              # anemometer
+  "UTM.northing", "UTM.easting", "tfs", "datetime", "OSD.height [m]", "OSD.altitude [m]" # drone
+]
+# keys not to take rolling avg of
+keys_nonavg = [
+  "Det Bkgd", # gas analyser
+  'S', 'S2', 'D', 'DV', 'U', 'V', 'W', 'T',              # anemometer
+  "UTM.northing", "UTM.easting", "tfs", "datetime", "OSD.height [m]", "OSD.altitude [m]", # drone
+]
+names_ch4 = [
+  "ch4", "Pmbard_cell", "T0_degC", "T5_degC", "Tgas_degC", "det_bkgd", "h2o",  
+  'S_anem', 'S2_anem', 'D_anem', 'DV_anem', 'u', 'v', 'w', 'T_anem_degC',
+  "northing", "easting", "tfs", "datetime", "height_abovesurf", "alt"
+]
+# get the relevant ch4 keys
+ds_ch4 = ds_merged[keys_ch4]
+# define rolling avg window size
+window_size = 30
+for i in ds_ch4.flight.values:
+  # get important information on 
+  date = str(ds_ch4["datetime"][i].dropna(dim="tfs").dt.date[0].values).replace("-", "_")
+  time_start = str(ds_ch4["datetime"][i].dropna(dim="tfs").dt.time[0].values).replace(":","_").replace(".","_")
+  (hour, minute, seconds, desimalsec) = time_start.split("_")
+
+  # time from start for ch4 measurement at each flight
+  tfs_nonan = ds_ch4["CH4 (ppm)"][i].dropna(dim="tfs").tfs
+
+  
+  ds_ch4["UTM.easting"][i]  -= xref
+  ds_ch4["UTM.northing"][i] -= yref
+
+  # store values in key as tensor 
+  for fn, key in zip(names_ch4, keys_ch4):
+    if key == "tfs":
+      tensor = torch.tensor(tfs_nonan.values.astype(float), dtype=torch.float)
+    elif key not in keys_nonavg:
+      tensor = torch.tensor(ds_ch4[key][i].sel(tfs=tfs_nonan).rolling(tfs=window_size).mean().values.astype(float), dtype=torch.float)
+    else:
+      tensor = torch.tensor(ds_ch4[key][i].sel(tfs=tfs_nonan).values.astype(float), dtype=torch.float)
+    torch.save(
+      tensor,
+      f = os.path.join(
+        config_merge.DATAPATH, 
+        "tensordata", "{fn}_rollavg_ws{ws}_timestart_date{date}_h{h}_m{m}_s{s}_d{d}_flight{flight}.pt".format(
+          fn     = fn,
+          ws     = window_size,
+          date   = date,
+          h      = hour,
+          m      = minute,
+          s      = seconds,
+          d      = desimalsec,
+          flight = i,
+        ),
+      )
+    )

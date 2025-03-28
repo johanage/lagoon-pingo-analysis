@@ -408,9 +408,9 @@ def compare_gasfinder_aeris(
     marker="^",
   )
   # colorbar for the first row
-  fig.colorbar(mappable=ax[0].collections[2], label="CH4 $[\mathrm{ppm}\cdot\mathrm{m}]$")
-  fig.colorbar(mappable=ax[1].collections[1], label="Alt. $[\mathrm{m}]$")
-  fig.colorbar(mappable=ax[2].collections[1], label="CH4 $[\mathrm{ppm}]$")
+  fig.colorbar(mappable=ax[0].collections[2], label="CH4 $[\\mathrm{ppm}\\cdot\\mathrm{m}]$")
+  fig.colorbar(mappable=ax[1].collections[1], label="Alt. $[\\mathrm{m}]$")
+  fig.colorbar(mappable=ax[2].collections[1], label="CH4 $[\\mathrm{ppm}]$")
   
   # Define legends
   legend_elements = [

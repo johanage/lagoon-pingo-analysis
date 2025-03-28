@@ -4,12 +4,9 @@ from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 import pandas as pd, numpy as np
 import utm
-
-# define the root and relevant local directories
-ROOT = "/home/johanfag/"
-local = "Projects/lagoon-pingo-analysis"
-PATH = os.path.join(ROOT, local)
-
+from config_merge import PATH, DATAPATH
+import matplotlib
+matplotlib.use("qt5agg")
 # open the flight record dataset
 fn_flightrecords = "flight_records/svalbard_flightrecords.nc"
 ds_flightrecords = xr.open_dataset(os.path.join(PATH, fn_flightrecords) )
@@ -74,6 +71,13 @@ ds_flightrecords["vy_computed"][:, :-1] = fvelocity(
   #ds_flightrecords["tfs"].to_numpy(),
   ds_flightrecords["datetime"].to_numpy(),
 )
+
+# add infrastructure for masks in the merged dataset
+import config_flights
+list_sensorsetup_classes = list(config_flights.dict_sensorsetup.values())
+ds_flightrecords["sensorsetup"] = ("flight_frec", list_sensorsetup_classes)
+list_flightpattern_classes = list(config_flights.dict_flightpatterns.values())
+ds_flightrecords["flightpattern"] = ("flight_frec", list_flightpattern_classes)
 
 from plot_tools import compare_gradvel_dronevel
 compare_gradvel_dronevel(ds_flightrecords, 1)
@@ -558,7 +562,6 @@ iflights_at =[1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22]
 ds_drone_at = ds_flightrecords.loc[{"flight_frec" : iflights_at}].rename({"flight_frec" : "flight"})
 # create merged datset
 ds_merged = xr.merge([ds_aeris,ds_trisonica, ds_drone_at])
-breakpoint()
 # rename illegal variable names, e.g. not allowed to use /
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
 
@@ -566,7 +569,7 @@ ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_mer
 # save merged dataset
 ds_merged.to_netcdf(
     #os.path.join(PATH, "svalbard_merged.nc"),
-  os.path.join(PATH, "svalbard_merged.nc"),
+  os.path.join(DATAPATH, "svalbard_merged.nc"),
   format = "NETCDF4",
   engine = "netcdf4",
 )

@@ -231,6 +231,7 @@ def correct_windspeed(
   # manual measurement of sensor midpoint and drones center of gravity
   rotation_radius : float = 0.6,
   tavg            : int   = 10,
+  alg             : int   = 2,
 ) -> Tuple[xr.DataArray] :
   """
   Correctst for erroneous wind speed measurements due to
@@ -247,10 +248,15 @@ def correct_windspeed(
   - W->E : x>0 as std. trisonica cfg. logs U>0 in this direction
   - Up   : z>0, note that the DJI flight logger has Up : z<0
  
-  Algorithm
+  Algorithm1
   1. Rotate ground-reference drone velocity to body-ref. vel. because the anemometer is mounted such that N points in the flight direction.
-  2. State summation: rotated drone speed + angular velocity + drone speed. Note that the last + sign is important.
+  2. State summation: measured air speed + angular velocity + rotated drone speed. Note that the last + sign is important.
   3. Inverse rotation of the summed state.
+  
+  Algorithm2
+  1. Rotate anemometer measurements to ground-ref. sys..
+  2. State summation: rotated measured air speed + angular velocity + drone speed. Note that the last + sign is important.
+
 
   NOTE: the drone starts moving in the direction of y>0 & V>0
 
@@ -277,19 +283,7 @@ def correct_windspeed(
     [zeros,  np.cos(roll),  -np.sin(roll)],
     [zeros,  np.sin(roll),  np.cos(roll)],
   ])
-  # Rotate the drone velocity components into body ref. sys. of sensor
-  vdrone = np.array([vx_drone, vy_drone, vz_drone])
-  frot1 = np.einsum("ijkl,jkl->ikl", fRz,vdrone)
-  frot2 = np.einsum("ijkl,jkl->ikl", fRy,frot1)
-  vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fRx,frot2)
-  
-  # sanity check plots
-  #plt.plot(vx_droneBRS[0]); plt.show()
-  #plt.plot(vy_droneBRS[0]); plt.show()
-  #plt.plot(vz_droneBRS[0]); plt.show()
-
-  
-  # rotation around z-axis (in yaw direction)
+    # rotation around z-axis (in yaw direction)
   Rz = np.array([
     [ np.cos(yaw), np.sin(yaw),  zeros],
     [-np.sin(yaw), np.cos(yaw),  zeros],
@@ -309,39 +303,56 @@ def correct_windspeed(
   ])
 
   # ------------ Compute the corrections sequentially -----
-  # 0. init the data arrays
-  mu_yaw   = xr.full_like(yaw, np.nan)
-  mu_pitch = xr.full_like(yaw, np.nan)
-  mu_roll  = xr.full_like(yaw, np.nan)
+  if alg == 1:
+    # 0. init the data arrays
+    mu_yaw   = xr.full_like(yaw, np.nan)
+    mu_pitch = xr.full_like(yaw, np.nan)
+    mu_roll  = xr.full_like(yaw, np.nan)
+    
+    # 0.1 compute the rotation velocities = rotation rate x arm (length of sensor mount to drone center of gravity
+    time = yaw.tfs.astype(float).values*1e-9 # correct nanosec
+    mu_yaw.loc[:,yaw.tfs[1]:]     = grad_firstorder(yaw.rolling(tfs=tavg).mean().values,   time) * rotation_radius
+    mu_pitch.loc[:,pitch.tfs[1]:] = grad_firstorder(pitch.rolling(tfs=tavg).mean().values, time) * rotation_radius
+    mu_roll.loc[:,roll.tfs[1]:]   = grad_firstorder(roll.rolling(tfs=tavg).mean().values,  time) * rotation_radius
   
-  # 0.1 compute the rotation velocities = rotation rate x arm (length of sensor mount to drone center of gravity
-  time = yaw.tfs.astype(float).values*1e-9 # correct nanosec
-  mu_yaw.loc[:,yaw.tfs[1]:]     = grad_firstorder(yaw.rolling(tfs=tavg).mean().values,   time) * rotation_radius
-  mu_pitch.loc[:,pitch.tfs[1]:] = grad_firstorder(pitch.rolling(tfs=tavg).mean().values, time) * rotation_radius
-  mu_roll.loc[:,roll.tfs[1]:]   = grad_firstorder(roll.rolling(tfs=tavg).mean().values,  time) * rotation_radius
-  
-  # 0.2 Sum the components of the state
-  state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) + np.array([mu_pitch, mu_roll, mu_yaw])
-  
-  # ad hoc test adding v-comp of drone vel. twice to against wind section
-  mask_against_wind = state[1]<0
-  #state[1][mask_against_wind] += vy_droneBRS[mask_against_wind]
+    # Rotate the drone velocity components into body ref. sys. of sensor
+    vdrone = np.array([vx_drone, vy_drone, vz_drone])
+    frot1 = np.einsum("ijkl,jkl->ikl", fRz,vdrone)
+    frot2 = np.einsum("ijkl,jkl->ikl", fRy,frot1)
+    vx_droneBRS, vy_droneBRS, vz_droneBRS = np.einsum("ijkl,jkl->ikl", fRx,frot2)
+    
+    # sanity check plots
+    #plt.plot(vx_droneBRS[0]); plt.show()
+    #plt.plot(vy_droneBRS[0]); plt.show()
+    #plt.plot(vz_droneBRS[0]); plt.show()
+    
+    # 0.2 Sum the components of the state
+    state = np.array([umeas, vmeas, wmeas]) + np.array([vx_droneBRS, vy_droneBRS, vz_droneBRS]) + np.array([mu_pitch, mu_roll, mu_yaw])
+    
+    # sanity check plots
+    #plt.plot(state[0,0]); plt.show()
+    #plt.plot(state[1,0]), plt.show()
+    #plt.plot(state[2,0]); plt.show()
+    
+    # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
+    # NOTE inverse rotation in reverse order as forward rotations?
+    rot1 = np.einsum("ijkl,jkl->ikl", Rz,state)
+    rot2 = np.einsum("ijkl,jkl->ikl", Ry,rot1)
+    ucorr, vcorr, wcorr = np.einsum("ijkl,jkl->ikl", Rx,rot2)
+ 
+  if alg == 2:
+    # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
+    # NOTE inverse rotation in reverse order as forward rotations?
+    rot1 = np.einsum("ijkl,jkl->ikl", Rz,np.array([umeas, vmeas, wmeas]))
+    rot2 = np.einsum("ijkl,jkl->ikl", Ry,rot1)
+    umeas_rot, vmeas_rot, wmeas_rot = np.einsum("ijkl,jkl->ikl", Rx,rot2)
+    
+    # 2. Add the air speed rotated to the GRS and the GRS drone velocity to get the wind speed
+    ucorr, vcorr, wcorr = np.array([umeas_rot, vmeas_rot, wmeas_rot]) + np.array([vx_drone, vy_drone, vz_drone])
 
-  # sanity check plots
-  plt.plot(state[0,0]); plt.show()
-  plt.plot(state[1,0]), plt.plot(mask_against_wind[0]); plt.show()
-  plt.plot(state[2,0]); plt.show()
-  #breakpoint()
-  
-  # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
-  # NOTE inverse rotation in reverse order as forward rotations?
-  rot1 = np.einsum("ijkl,jkl->ikl", Rz,state)
-  rot2 = np.einsum("ijkl,jkl->ikl", Ry,rot1)
-  urot, vrot, wrot = np.einsum("ijkl,jkl->ikl", Rx,rot2)
-  
   # Add zeros to convert from np to xr
-  ucorr = urot + zeros
-  vcorr = vrot + zeros
-  wcorr = wrot + zeros
+  ucorr += zeros
+  vcorr += zeros
+  wcorr += zeros
   
   return ucorr, vcorr, wcorr

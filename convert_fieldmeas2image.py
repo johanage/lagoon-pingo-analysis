@@ -11,14 +11,15 @@ from matplotlib import pyplot as plt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from matplotlib.colors import LogNorm
 import torch
-
+import config_merge as config
 # Define file path
-fpath = os.path.join(os.getcwd(), "svalbard_merged.nc")
+fpath = os.path.join(config.DATAPATH, "svalbard_merged.nc")
 
 # Open nc file
 ds = xr.open_dataset(fpath, engine="netcdf4")
 
 # Case study
+breakpoint()
 ds_case = ds.isel(flight=9)
 ch4 = ds_case["CH4 (ppm)"]
 x = ds_case["UTM.easting"]
