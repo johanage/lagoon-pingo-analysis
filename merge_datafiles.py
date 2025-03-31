@@ -575,7 +575,6 @@ for iflight in ds_merged.flight.values:
   ds_merged["OSD.height [m]"].isel(flight = iflight).plot(marker = "o", ax=axs[1]); plt.show()
   fig.tight_layout()
 
-breakpoint()
 # save merged dataset
 ds_merged.to_netcdf(
     #os.path.join(PATH, "svalbard_merged.nc"),
