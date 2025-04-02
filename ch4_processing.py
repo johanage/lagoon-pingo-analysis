@@ -1,13 +1,14 @@
 import xarray as xr
 import os
 import matplotlib as mpl
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 mpl.use("qt5agg")
 from matplotlib import pyplot as plt
 import pandas as pd
 import numpy as np
 import utm
 import config_merge
-iflight = 11
+iflight = 12
 def get_interp_da(
   ds      : xr.Dataset,
   key     : str,
@@ -28,6 +29,7 @@ ch4_interp = get_interp_da(ds, "CH4 (ppm)", iflight)
 x_interp = get_interp_da(ds, "UTM.easting", iflight, support=ch4_interp.tfs)
 y_interp = get_interp_da(ds, "UTM.northing", iflight, support=ch4_interp.tfs)
 z_interp = get_interp_da(ds, "OSD.height [m]", iflight, support=ch4_interp.tfs)
+datetime_nearest = ds.isel(flight=iflight)["datetime"].sel(tfs = ch4_interp.tfs, method="nearest")
 ch4_mean   = ch4_interp.rolling(tfs=10).mean()
 ch4_prime  = ch4_interp - ch4_mean
 fig, axs = plt.subplots(1,2)
@@ -38,15 +40,6 @@ axs[1].set_ylabel("$c_\\mathrm{CH4}'$")
 fig.tight_layout()
 plt.show()
 
-fig = plt.figure()
-fig.suptitle("3D plot of concentration measurements")
-ax = fig.add_subplot(projection="3d")
-ax.scatter(
-  x_interp,
-  y_interp,
-  z_interp,
-  c=ch4_interp,
-)
 # Get the digital surface model
 dsm = xr.open_dataset(
   os.path.join(config_merge.DATAPATH, "DSM-lagoon.zarr"),
@@ -56,38 +49,77 @@ thermal = xr.open_dataset(
   os.path.join(config_merge.DATAPATH, "thermal.zarr"),
   engine="zarr"
 )
-x_dsm = dsm["X"].values[::100]
-y_dsm = dsm["Y"].values[::100]
-z_dsm = dsm["DSM-lagoon"].sel(X=x_dsm, Y=y_dsm)
-therm = thermal["thermal_zarr_test"].sel(X=x_dsm, Y=y_dsm)
-from matplotlib.colors import LightSource
-from matplotlib import cm
-ls = LightSource(270, 45)
-csurf = ls.shade(therm.values, cmap=cm.hot, vert_exag=0.1, blend_mode='soft')
-x_dsm, y_dsm = np.meshgrid(x_dsm, y_dsm)
-breakpoint()
-"""
-surf = ax.plot_surface(
-  x_dsm, 
-  y_dsm, 
-  z_dsm.values,
-  rstride=1, 
-  cstride=1, 
-  facecolors=csurf,
-  linewidth=0, 
-  antialiased=False, 
-  shade=False
+
+x_dsm = dsm["X"].sel(X=x_interp, method="nearest")
+y_dsm = dsm["Y"].sel(Y=y_interp, method="nearest")
+z_dsm = dsm["DSM-lagoon"].sel(X=x_interp, Y=y_interp, method="nearest")
+therm = thermal["thermal_zarr_test"]
+x_dom = therm.X.loc[{
+  "X" : slice(
+    therm.X.sel(X=x_interp.min(), method="nearest")-50, 
+    therm.X.sel(X=x_interp.max(), method="nearest")+50, 
+  )
+}]
+y_dom = therm.Y.loc[{
+  "Y" : slice(
+    therm.Y.sel(Y=y_interp.max(), method="nearest")+50, 
+    therm.Y.sel(Y=y_interp.min(), method="nearest")-50, 
+  )
+}]
+x_ref = x_dom.min().values
+y_ref = y_dom.min().values
+therm_domain = therm.sel(
+  X=x_dom,  
+  Y=y_dom,
 )
-"""
-surf = ax.scatter(
-  x_dsm, 
-  y_dsm, 
-  z_dsm.values,
-  c=therm.values,
+therm_flight = thermal["thermal_zarr_test"].sel(X=x_interp, Y=y_interp, method="nearest")
+# plot the flight pattern - use take-off point alt as reference for 0 alt
+alt_takeoff = dsm["DSM-lagoon"].sel(X=x_interp[0], Y=y_interp[0], method="nearest")
+
+fig, axs = plt.subplots(1,2)
+fig.suptitle("Startime flight : %s"%datetime_nearest[0].values)
+# thermal background
+therm_domain.assign_coords({
+  "X" : therm_domain["X"] - x_ref,
+  "Y" : therm_domain["Y"] - y_ref,
+})
+therm_domain[::10,::10].plot(ax=axs[0])
+axs[0].collections[0].colorbar.set_label("Surface temp [$\\mathrm{C}^\\circ$]")
+divider0 = make_axes_locatable(axs[0])
+cax0 = divider0.append_axes("top", size="5%", pad=0.5)
+# scatter plot hor plane
+scat = axs[0].scatter(
+  x_interp, 
+  y_interp, 
+  s=400*ch4_prime,
+  c=ch4_interp, 
+  cmap="cool",
 )
+axs[0].set_xlabel("x [m]")
+axs[0].set_ylabel("y [m]")
+plt.colorbar(scat, cax=cax0, orientation="horizontal", label="CH4 (ppm)")
+# scatter plot vertical plane
+scat_vert = axs[1].scatter(
+  ( (x_interp - x_ref)**2 + (y_interp - y_ref)**2)**.5,
+  z_interp + alt_takeoff,
+  c=ch4_interp,
+)
+divider1 = make_axes_locatable(axs[1])
+cax1 = divider1.append_axes("right", size="5%", pad=0.05)
+plt.colorbar(scat_vert, cax=cax1, label="CH4 (ppm)")
+# plot the surface using the nearest surface points closest to the hor pos of the drone
+axs[1].plot(
+  ( (x_dsm.values.flatten() - x_ref)**2 + (y_dsm.values.flatten()-y_ref)**2)**.5, 
+  z_dsm.values.flatten(),
+)
+axs[1].set_xlabel("$d = \\Vert(x,y)\\Vert_2 [m]$")
+axs[1].set_ylabel("Alt. [m] (above DEM's lowest point)")
+#[ax.legend() for ax in axs]
 plt.show()
 breakpoint()
-# analysis of the flight wind triangle relationsship
+# ----------------------------------------------------------------------------------------
+# ------- Analysis of the flight wind triangle relationsship ------------------------------
+# ----------------------------------------------------------------------------------------
 # -> check if it's possible to get the wind vector from the sum of the ground vector and the air vector
 # - ground vector : vector related to how fast the drone is moving wrt. the ground (in the inertial coordinate sys.)
 # - air vector    : vector related to the sensed wind vector field

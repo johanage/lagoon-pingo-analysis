@@ -20,7 +20,7 @@ keys_ch4 = [
 ]
 # keys not to take rolling avg of
 keys_nonavg = [
-  "Det Bkgd", # gas analyser
+  "CH4 (ppm)", "Det Bkgd", # gas analyser
   'S', 'S2', 'D', 'DV', 'U', 'V', 'W', 'T',              # anemometer
   "UTM.northing", "UTM.easting", "tfs", "datetime", "OSD.height [m]", "OSD.altitude [m]", # drone
 ]
@@ -32,7 +32,9 @@ names_ch4 = [
 # get the relevant ch4 keys
 ds_ch4 = ds_merged[keys_ch4]
 # define rolling avg window size
-window_size = 30
+window_size = 1
+fn_suffix = ""
+tensordir = "nonavg"
 for i in ds_ch4.flight.values:
   # get important information on 
   date = str(ds_ch4["datetime"][i].dropna(dim="tfs").dt.date[0].values).replace("-", "_")
@@ -50,23 +52,28 @@ for i in ds_ch4.flight.values:
   for fn, key in zip(names_ch4, keys_ch4):
     if key == "tfs":
       tensor = torch.tensor(tfs_nonan.values.astype(float), dtype=torch.float)
-    elif key not in keys_nonavg:
-      tensor = torch.tensor(ds_ch4[key][i].sel(tfs=tfs_nonan).rolling(tfs=window_size).mean().values.astype(float), dtype=torch.float)
+    #elif key not in keys_nonavg:
+     # tensor = torch.tensor(ds_ch4[key][i].sel(tfs=tfs_nonan).rolling(tfs=window_size).mean().values.astype(float), dtype=torch.float)
+      #fn_suffix = "_rollavg_ws{ws}".format(ws=window_size)
     else:
       tensor = torch.tensor(ds_ch4[key][i].sel(tfs=tfs_nonan).values.astype(float), dtype=torch.float)
     torch.save(
       tensor,
       f = os.path.join(
         config_merge.DATAPATH, 
-        "tensordata", "{fn}_rollavg_ws{ws}_timestart_date{date}_h{h}_m{m}_s{s}_d{d}_flight{flight}.pt".format(
+        "tensordata",
+        tensordir,
+        "{fn}_xref{xr}_yref{yr}_timestart_date{date}_h{h}_m{m}_s{s}_d{d}_flight{flight}{suffix}.pt".format(
           fn     = fn,
-          ws     = window_size,
+          xr     = int(xref),
+          yr     = int(yref),
           date   = date,
           h      = hour,
           m      = minute,
           s      = seconds,
           d      = desimalsec,
           flight = i,
+          suffix = fn_suffix,
         ),
       )
     )
