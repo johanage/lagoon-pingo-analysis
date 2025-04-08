@@ -27,8 +27,9 @@ iflight = 11
 ds_case = ds.isel(flight=iflight)
 ch4 = ds_case["CH4 (ppm)"]
 x = ds_case["UTM.easting"]
-xref = x.min().astype(float) - 50
 y = ds_case["UTM.northing"]
+# reference positions
+xref = x.min().astype(float) - 50
 yref = y.min().astype(float) - 50
 ds_case["x"] = x - xref
 ds_case["y"] = y - yref

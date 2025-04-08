@@ -1,13 +1,13 @@
-import config_merge
+import config
 import os
 import xarray as xr
 from matplotlib import pyplot as plt
 import torch
 
-ds_merged = xr.open_dataset(os.path.join(config_merge.DATAPATH, "svalbard_merged.nc") )
+ds_merged = xr.open_dataset(os.path.join(config.DATAPATH, "svalbard_merged.nc") )
 # define reference position
-xref = ds_merged["UTM.easting"][9].dropna(dim="tfs").min().values
-yref = ds_merged["UTM.northing"][9].dropna(dim="tfs").min().values
+xref = ds_merged["UTM.easting"].isel(flight=11).dropna(dim="tfs").min().values - 50
+yref = ds_merged["UTM.northing"].isel(flight=11).dropna(dim="tfs").min().values - 50
 
 print("x and y ref is : ", xref, yref)
 
@@ -60,7 +60,7 @@ for i in ds_ch4.flight.values:
     torch.save(
       tensor,
       f = os.path.join(
-        config_merge.DATAPATH, 
+        config.DATAPATH, 
         "tensordata",
         tensordir,
         "{fn}_xref{xr}_yref{yr}_timestart_date{date}_h{h}_m{m}_s{s}_d{d}_flight{flight}{suffix}.pt".format(
