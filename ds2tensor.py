@@ -25,7 +25,7 @@ keys_nonavg = [
   "UTM.northing", "UTM.easting", "tfs", "datetime", "OSD.height [m]", "OSD.altitude [m]", # drone
 ]
 names_ch4 = [
-  "ch4", "Pmbard_cell", "T0_degC", "T5_degC", "Tgas_degC", "det_bkgd", "h2o",  
+  "ch4", "Pmbars_cell", "T0_degC", "T5_degC", "Tgas_degC", "det_bkgd", "h2o",  
   'S_anem', 'S2_anem', 'D_anem', 'DV_anem', 'u', 'v', 'w', 'T_anem_degC',
   "northing", "easting", "tfs", "datetime", "height_abovesurf", "alt"
 ]

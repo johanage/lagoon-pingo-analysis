@@ -8,7 +8,7 @@ import pandas as pd
 import numpy as np
 import utm
 import config_merge
-iflight = 12
+
 def get_interp_da(
   ds      : xr.Dataset,
   key     : str,
@@ -23,6 +23,7 @@ def get_interp_da(
   da_interp = da_bounded.dropna(dim=key_support).interp_like(support)
   return da_interp
 
+iflight = 12
 ds         = xr.open_dataset( os.path.join(config_merge.DATAPATH, "svalbard_merged.nc") )
 ch4        = ds["CH4 (ppm)"]
 ch4_interp = get_interp_da(ds, "CH4 (ppm)", iflight)

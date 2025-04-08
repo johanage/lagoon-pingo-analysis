@@ -2,7 +2,7 @@ import xarray as xr
 from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 from typing import List
-import config_plot
+import config
 import os
 
 # ------------- Inspection before synchronizing trisonica to drone ------------
@@ -343,7 +343,7 @@ def compare_gasfinder_aeris(
 ) -> None:
   fig, ax = plt.subplots(1,3)
   # plot the altumPT photos in the background
-  zarr = xr.open_dataset(os.path.join(config_plot.PATH_altumpt, config_plot.fn_thermal))
+  zarr = xr.open_dataset(os.path.join(config.PATH_altumpt, config.fn_thermal))
   [zarr["thermal_zarr_test"][::10,::10].plot(
     ax=a, cmap="hot", 
     vmin = zarr["thermal_zarr_test"].min(),
@@ -444,7 +444,7 @@ def plot_scatter(
   cax_right = divider.append_axes("right", size="5%", pad=0.05)
   cax_bot = divider.append_axes("bottom", size="5%", pad=0.05)
   # plot the altumPT photos in the background
-  zarr = xr.open_dataset(os.path.join(os.getcwd(), fn_bg), engine="zarr")
+  zarr = xr.open_dataset(os.path.join(config.DATAPATH, fn_bg), engine="zarr")
   zarr["X"] = zarr["X"] - xref
   zarr["Y"] = zarr["Y"] - yref
   nvdi = zarr["NDVI-lagoon"][::10,::10]

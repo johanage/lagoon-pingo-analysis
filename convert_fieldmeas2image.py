@@ -4,14 +4,18 @@
 
 import xarray as xr
 import os
-from plot_tools import plot_scatter
 from xarray.groupers import BinGrouper
 import numpy as np
 from matplotlib import pyplot as plt
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from matplotlib.colors import LogNorm
 import torch
-import config_merge as config
+
+# own imports
+from forward_models import ADE_3D_homowind3D_homodiff3D_finite_lifetime_multipleDiracSources as vergassola
+import config as config
+from plot_tools import plot_scatter
+
 # Define file path
 fpath = os.path.join(config.DATAPATH, "svalbard_merged.nc")
 
@@ -19,17 +23,32 @@ fpath = os.path.join(config.DATAPATH, "svalbard_merged.nc")
 ds = xr.open_dataset(fpath, engine="netcdf4")
 
 # Case study
-breakpoint()
-ds_case = ds.isel(flight=9)
+iflight = 11
+ds_case = ds.isel(flight=iflight)
 ch4 = ds_case["CH4 (ppm)"]
 x = ds_case["UTM.easting"]
-xref = x.min().astype(float)
+xref = x.min().astype(float) - 50
 y = ds_case["UTM.northing"]
-yref = y.min().astype(float)
+yref = y.min().astype(float) - 50
 ds_case["x"] = x - xref
 ds_case["y"] = y - yref
 ds_case["ix"] = xr.zeros_like(x) + np.arange(x.size)
 ds_case["iy"] = xr.zeros_like(y) + np.arange(y.size)
+
+# comute sourcepos from which image
+compute_sourcepos_from = "thermal+ndvi" # "ndvi"
+# thresholds
+
+# Coldspot
+#thr_ndvi = 0.    # thermal coldspot
+#thr_thermal = 2. # thermal coldspot
+#prefix_save = "coldspot" # "hotspot"
+
+# Hotspot
+thr_ndvi = -0.36 # thermal hotspot
+thr_thermal = 5  # thermal hotspot
+prefix_save = "hotspot" # "hotspot"
+
 
 if __name__ == "__main__":
   #"""
@@ -50,13 +69,15 @@ if __name__ == "__main__":
   # North arrow
   ax[0].arrow(240, 220, 0, 15, width = 3, color="black")
   ax[0].annotate("N", xy=(240,220), xytext=(240,215), fontsize="xx-large")
-  breakpoint()
-  fig.savefig(os.getcwd() + "/test.png")
+  plt.show()
+  fig.savefig( os.path.join(config.PLOTPATH, "test.png") )
+
   #""" 
   # TODO Conversion from point data to grayscale (single channel) images
   # 1. Define domain and georeference the pixels
-  xlim = [-10, float(ds_case["x"].max()) + 10]
-  ylim = [-10, float(ds_case["y"].max()) + 10]
+  xlim = [-10, float(ds_case["x"].max()) + 50]
+  ylim = [-10, float(ds_case["y"].max()) + 50]
+  
   # divide domain into NxN pixels
   N = 256
   xbins = np.linspace(xlim[0], xlim[1], N + 1)
@@ -69,69 +90,135 @@ if __name__ == "__main__":
   ix = xr.where(ix >= 0, ix, None )
   iy = (N * ds_binsmean["iy"]/y.size).astype(int)
   iy = xr.where(iy >= 0, iy, None )
-  # 2. Define segments that should be considered as sources.
-  # NOTE use NVDI below some threshold to define wet areas
-  # NOTE use wet areas as proxy for sources and give a constant source strength
-  ndvi = xr.open_dataset(
-    os.path.join(os.getcwd(), "NDVI-lagoon.zarr"), 
-    engine="zarr"
-  )
-  ndvi["X"] = ndvi["X"] - xref 
-  ndvi["Y"] = ndvi["Y"] - yref
+ 
   # get midpoints from the bin intervals
   xmids = np.array([x.mid for x in ds_binsmean["x_bins"].values])
   ymids = np.array([y.mid for y in ds_binsmean["y_bins"].values])
-  ndvi_interp = ndvi.interp(X=xmids, Y=ymids)
-  ndvi_thr = -0.2
   
+  # 2. Define segments that should be considered as sources.
+  # NOTE use NVDI below some threshold to define wet areas
+  # NOTE use thermal to define hot/cold sources (associated with different source mechanisms)
+  #      -> cold associated with groundwater transport of methane during summer 
+  #      -> hot associated with biogenic methane?
+  # NOTE use wet areas as proxy for sources and give a constant source strength
+
+  # get ndvi ds
+  ndvi = xr.open_dataset(
+    os.path.join(config.DATAPATH, config.fn_ndvi), 
+    engine="zarr"
+  )
+  # compute x,y wrt ref. pos.
+  ndvi["X"] = ndvi["X"] - xref 
+  ndvi["Y"] = ndvi["Y"] - yref
+  # get the interpolated values of ndvi according to the midpoints of each tile
+  ndvi_interp = ndvi.interp(X=xmids, Y=ymids)
+  
+  # get thermal ds
+  thermal = xr.open_dataset(
+    os.path.join(config.DATAPATH, config.fn_thermal), 
+    engine="zarr"
+  )
+  # compute x,y wrt ref. pos.
+  thermal["X"] = thermal["X"] - xref 
+  thermal["Y"] = thermal["Y"] - yref
+  # get the interpolated values of ndvi according to the midpoints of each tile
+  thermal_interp = thermal.interp(X=xmids, Y=ymids)
+
   # Get the digital surface model
   dsm = xr.open_dataset(
-    os.path.join(os.getcwd(), "DSM-lagoon.zarr"), 
+    os.path.join(config.DATAPATH, "DSM-lagoon.zarr"), 
     engine="zarr"
   )
   dsm["X"] = dsm["X"] - xref 
   dsm["Y"] = dsm["Y"] - yref
   # get midpoints from the bin intervals
   dsm_interp = dsm.interp(X=xmids, Y=ymids)
-  # Test Vergassola model
-  from forward_models import ADE_3D_homowind3D_homodiff3D_finite_lifetime_multipleDiracSources as vergassola
-  # Detmermine initial source rates by setting
-  # - initial rate
-  sourcerates = xr.where(
-    ndvi_interp < ndvi_thr, 
-    xr.ones_like(ndvi_interp), 
-    np.nan,
-  )["NDVI-lagoon"].values
-  # - locations associated with NDVI below threshold as sources (wet areas)
+  # locations associated with NDVI below threshold as source locations (wet areas)
   mg_xmids, mg_ymids = np.meshgrid(xmids, ymids)
-  slocx = xr.where(
-    ndvi_interp < ndvi_thr,
-    mg_xmids,
-    np.nan
-  )["NDVI-lagoon"].values
-  slocy = xr.where(
-    ndvi_interp < ndvi_thr, 
-    mg_ymids,
-    np.nan
-  )["NDVI-lagoon"].values
-  slocz = xr.where(
-    ndvi_interp < ndvi_thr, 
-    dsm_interp["DSM-lagoon"],
-    np.nan
-  )["NDVI-lagoon"].values
+
+  # compute the source pos. from NDVI (wet areas)
+  if compute_sourcepos_from == "ndvi":
+    # determines sourcemask based on threshold condition 
+    sourcemask = xr.where(
+      ndvi_interp < thr_ndvi, 
+      xr.ones_like(ndvi_interp), 
+      np.nan,
+    )["NDVI-lagoon"].values
+    # determine the positions
+    slocx = xr.where(
+      ndvi_interp < thr_ndvi,
+   
+   mg_xmids,
+      np.nan
+    )["NDVI-lagoon"].values
+    slocy = xr.where(
+      ndvi_interp < thr_ndvi, 
+      mg_ymids,
+      np.nan
+    )["NDVI-lagoon"].values
+    slocz = xr.where(
+      ndvi_interp < thr_ndvi, 
+      dsm_interp["DSM-lagoon"],
+      np.nan
+    )["NDVI-lagoon"].values
+
+  # compute the source pos. from thermal image
+  if compute_sourcepos_from == "thermal+ndvi": 
+    mask_ndvi = ndvi_interp["NDVI-lagoon"].values < thr_ndvi
+    plt.title("NDVI mask"); plt.imshow(mask_ndvi, interpolation="none", origin="lower"); plt.show()
+    #mask_thermal = thermal_interp["thermal_zarr_test"].values < thr_thermal
+    mask_thermal = thermal_interp["thermal_zarr_test"].values > thr_thermal
+    plt.title("Thermal mask"); plt.imshow(mask_thermal, interpolation="none", origin="lower"); plt.show()
+    sourcemask = mask_ndvi & mask_thermal 
+    plt.title("Source mask"); plt.imshow(sourcemask, interpolation="none", origin="lower"); plt.show()
+    # get source locations as midpoint of tiles from 2D hist binning 
+    slocx = xr.where(
+      sourcemask,
+      mg_xmids,
+      np.nan
+    )
+    slocy = xr.where(
+      sourcemask, 
+      mg_ymids,
+      np.nan
+    )
+    slocz = xr.where(
+      sourcemask, 
+      dsm_interp["DSM-lagoon"],
+      np.nan
+    ).values
+
   assert (slocx.shape == slocy.shape) & (slocy.shape == slocz.shape)
+
+  # plot the sourcemask with the thermal image to check where the sourcemask ended up 
+  fig, ax=plt.subplots(1,1)
+  ims = [ax.imshow(arr, interpolation="none", origin="lower", cmap=cmap) for cmap,arr in zip(["coolwarm", "Greys"], [ thermal_interp["thermal_zarr_test"].values, sourcemask ]) ]
+  [plt.colorbar(im, ax=ax) for im in ims]
+  plt.show()
+
+  # store sourcemask as tensor
+  sm_tensor = torch.tensor(sourcemask, dtype=torch.bool)
+  fn_sm = prefix_save + "_sourcemask_N%i_f%i_xref_%i_yref_%i.pt"%(N,iflight, xref, yref)
+  torch.save(sm_tensor, os.path.join(config.DATAPATH, "tensordata", fn_sm))
+
   # make source position vector
-  sourcemask = ~np.isnan(slocx)
   sourcepos = np.ones( (3,sourcemask.sum())) * np.nan 
   sourcepos[0] = slocx[sourcemask]
   sourcepos[1] = slocy[sourcemask]
   sourcepos[2] = slocz[sourcemask] 
-  
+  # store source pos vector as tensor
+  sourcepos_tensor = torch.tensor(sourcepos, dtype=torch.float)
+  fn_sp = prefix_save + "sourcepos_f%i_xref_%i_yref_%i.pt"%(iflight, xref, yref)
+  torch.save(sourcepos_tensor, os.path.join(config.DATAPATH, "tensordata", fn_sp))
+
   # Complete surface data
   surface = np.nan * np.ones( (3, N**2) )
   surface[0] = mg_xmids.ravel()
   surface[1] = mg_ymids.ravel()
   surface[2] = dsm_interp["DSM-lagoon"].values.ravel()
+  surface_tensor = torch.tensor(surface, dtype=torch.float)
+  fn_surf = "surface_N%i_xref_%i_yref_%i.pt"%(N, xref, yref)
+  torch.save(surface_tensor, os.path.join(config.DATAPATH, "tensordata", fn_surf))
 
   # get measurement positions
   # TODO restructure code for more efficiency and remove redundant variables
@@ -170,8 +257,8 @@ if __name__ == "__main__":
   """
   # predict using the vergassola analytical solution to stationary ADE
   init_rate = 5e5
-  sourcesel = np.arange(len(sourcerates[sourcemask]))#[-1:]
-  init_sourcerates = init_rate * sourcerates[sourcemask][sourcesel]
+  sourcesel = np.arange(len(sourcemask[sourcemask]))#[-1:]
+  init_sourcerates = init_rate * sourcemask[sourcemask][sourcesel]
   
   # TODO compare the extended vergassola with original single source + Vy
   pred_ch4 = vergassola(
@@ -203,18 +290,14 @@ if __name__ == "__main__":
   a.plot_surface(slocx,slocy,slocz,rstride=5,color="blue")
   a.set_xlabel("x [m]"); a.set_ylabel("y [m]"); a.set_zlabel("z [m]");
   plt.show()
-  breakpoint()
-
 
   # plot to check difference
   fig, ax = plt.subplots(1,2, figsize=(10,5))
-  
   # make axes for colorbars
   divider0 = make_axes_locatable(ax[0])
   divider1 = make_axes_locatable(ax[1])
   cax0 = divider0.append_axes("right", size="5%", pad=0.05)
   cax1 = divider1.append_axes("right", size="5%", pad=0.05)
-  
   # plot the image format data
   impred = ax[0].imshow(
     pred_img, 
@@ -222,7 +305,6 @@ if __name__ == "__main__":
     origin="lower",
     interpolation="none",
   )
-  
   # plot source locations
   ax[0].scatter(
     ix[sourcemask][sourcesel], 
@@ -230,7 +312,6 @@ if __name__ == "__main__":
     s=3, color="red", marker="X", label = "Source(s)"
   )
   ax[0].set_axis_off()
-
   # plot the geolocalised data
   geopred = ds_binsmean["pred_vergassola_ch4"].plot(
     ax=ax[1], 
@@ -254,8 +335,7 @@ if __name__ == "__main__":
   plt.colorbar(geopred, cax = cax1 )
   [a.legend() for a in ax]
   fig.tight_layout()
-  fig.show()
-  breakpoint()
+  plt.show()
   
   # plot discretisation
   fig, ax = plt.subplots(1,2,figsize=(10,5))
@@ -269,7 +349,7 @@ if __name__ == "__main__":
     origin="lower", cmap="gray", alpha=0.4,
   )
   im_wet = ax[0].imshow(
-    xr.where(ndvi_interp["NDVI-lagoon"]<ndvi_thr, ndvi_interp["NDVI-lagoon"], np.nan).values,
+    xr.where(ndvi_interp["NDVI-lagoon"]<thr_ndvi, ndvi_interp["NDVI-lagoon"], np.nan).values,
     interpolation="none",
     origin="lower", cmap="Blues", alpha=0.8,
   )
@@ -282,7 +362,6 @@ if __name__ == "__main__":
   # From binned dataset
   ndvi["NDVI-lagoon"][::10,::10].plot(ax=ax[1],cmap="gray")
   ax[1].collections[0].colorbar.remove()
-  breakpoint() 
   ax[1].scatter(ds_case["x"].values, ds_case["y"].values, c=ch4.values, s=5, cmap="hot")
   ax[1].set_xlim(-10,ds_binsmean["x"].max())
   ax[1].set_ylim(-10,ds_binsmean["y"].max())
@@ -297,8 +376,5 @@ if __name__ == "__main__":
   ax[1].set_xlabel("x [m]"); ax[1].set_ylabel("y [m]");
   ax[1].set_title("Original dataset")
   fig.tight_layout()
-  fig.savefig(os.getcwd() + "/concentration_image_flight19.png")
-  breakpoint()
-  # TODO Test prior based on Gaussian plume model based on source location
-  # TODO Play with different source strenghts (e.g. 30 ppm as measured by Geert) 
-  # NOTE GP model is unpractical considering multiple sources as it requires rotation of the coordsys 
+  plt.show()
+  fig.savefig(os.path.join(config.PLOTPATH, "concentration_image_flight%i.png"%iflight))
