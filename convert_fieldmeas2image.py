@@ -31,6 +31,8 @@ y = ds_case["UTM.northing"]
 # reference positions
 xref = x.min().astype(float) - 50
 yref = y.min().astype(float) - 50
+print(xref, yref)
+breakpoint()
 ds_case["x"] = x - xref
 ds_case["y"] = y - yref
 ds_case["ix"] = xr.zeros_like(x) + np.arange(x.size)

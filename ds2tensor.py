@@ -15,13 +15,13 @@ print("x and y ref is : ", xref, yref)
 keys_ch4 = [ 
   "CH4 (ppm)", 'P (mbars)', 'T0 (degC)',                 # gas analyser
   'T5 (degC)', 'Tgas(degC)', 'Det Bkgd', 'H2O (ppm)',    # gas analyser
-  'S', 'S2', 'D', 'DV', 'U', 'V', 'W', 'T',              # anemometer
+  'S', 'S2', 'D', 'DV', 'ucorr', 'vcorr', 'wcorr', 'T',              # anemometer
   "UTM.northing", "UTM.easting", "tfs", "datetime", "OSD.height [m]", "OSD.altitude [m]" # drone
 ]
 # keys not to take rolling avg of
 keys_nonavg = [
   "CH4 (ppm)", "Det Bkgd", # gas analyser
-  'S', 'S2', 'D', 'DV', 'U', 'V', 'W', 'T',              # anemometer
+  'S', 'S2', 'D', 'DV', 'ucorr', 'vcorr', 'wcorr', 'T',              # anemometer
   "UTM.northing", "UTM.easting", "tfs", "datetime", "OSD.height [m]", "OSD.altitude [m]", # drone
 ]
 names_ch4 = [
@@ -34,7 +34,7 @@ ds_ch4 = ds_merged[keys_ch4]
 # define rolling avg window size
 window_size = 1
 fn_suffix = ""
-tensordir = "nonavg"
+tensordir = "nonavg_xref%i_yref%i"%(xref, yref)
 for i in ds_ch4.flight.values:
   # get important information on 
   date = str(ds_ch4["datetime"][i].dropna(dim="tfs").dt.date[0].values).replace("-", "_")

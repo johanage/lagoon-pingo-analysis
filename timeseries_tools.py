@@ -342,7 +342,6 @@ def correct_windspeed(
  
   if alg == 2:
     # 1. Apply R01, 2. Apply R12 and 3. Apply R23. 
-    # NOTE inverse rotation in reverse order as forward rotations?
     rot1 = np.einsum("ijkl,jkl->ikl", Rz,np.array([umeas, vmeas, wmeas]))
     rot2 = np.einsum("ijkl,jkl->ikl", Ry,rot1)
     umeas_rot, vmeas_rot, wmeas_rot = np.einsum("ijkl,jkl->ikl", Rx,rot2)

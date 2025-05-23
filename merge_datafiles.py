@@ -4,7 +4,8 @@ from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 import pandas as pd, numpy as np
 import utm
-from config_merge import PATH, DATAPATH
+from config import PATH, DATAPATH
+import config
 import matplotlib
 matplotlib.use("qt5agg")
 # open the flight record dataset
@@ -73,10 +74,9 @@ ds_flightrecords["vy_computed"][:, :-1] = fvelocity(
 )
 
 # add infrastructure for masks in the merged dataset
-import config_flights
-list_sensorsetup_classes = list(config_flights.dict_sensorsetup.values())
+list_sensorsetup_classes = list(config.dict_sensorsetup.values())
 ds_flightrecords["sensorsetup"] = ("flight_frec", list_sensorsetup_classes)
-list_flightpattern_classes = list(config_flights.dict_flightpatterns.values())
+list_flightpattern_classes = list(config.dict_flightpatterns.values())
 ds_flightrecords["flightpattern"] = ("flight_frec", list_flightpattern_classes)
 
 from plot_tools import compare_gradvel_dronevel
@@ -230,7 +230,6 @@ ds_trisonica["Time"] = (\
 # --------------------------------------------------------------------
 # --------------- Split the Trisonica dataset -------------------------
 # --------------------------------------------------------------------
-import config_merge as config
 itris_flights             = config.itris_flights
 idrone_trisflights        = config.idrone_trisflights
 itris_noflight            = config.itris_noflight
@@ -306,8 +305,6 @@ Ucorr, Vcorr, Wcorr = correct_windspeed(
   rotation_radius = 0.6,
   tavg            = 10,
 )
-
-
 # Plot and compare wind speed components
 fig, axs = plt.subplots(2,2)
 ax = axs[0,0]
@@ -561,8 +558,15 @@ iflights_at =[1, 4, 5, 6, 7, 11, 12, 13, 14, 19, 20, 21, 22]
 ds_drone_at = ds_flightrecords.loc[{"flight_frec" : iflights_at}].rename({"flight_frec" : "flight"})
 # create merged datset
 ds_merged = xr.merge([ds_aeris,ds_trisonica, ds_drone_at])
+
 # rename illegal variable names, e.g. not allowed to use /
 ds_merged = ds_merged.rename_vars({key : key.replace("/", "_") for key in ds_merged.keys() if "/" in key})
+
+# add new data arays to the merged dataset
+ds_merged["ucorr"] = Ucorr
+ds_merged["vcorr"] = Vcorr
+ds_merged["wcorr"] = Wcorr
+
 
 for iflight in ds_merged.flight.values:
   fig, axs = plt.subplots(1,2)
