@@ -4,7 +4,7 @@ import os
 import numpy as np
 from matplotlib import pyplot as plt
 
-PATH = "/home/johanfag/Projects/lagoon-pingo-analysis/flight_records"
+PATH = "/home/johanfag/Projects/lagoon-pingo-analysis/flight_records/M300_1_2024_Allflights"
 
 # make a list of csv filenames
 fns = [x for x in os.listdir(PATH) if "csv" in x]
@@ -13,6 +13,8 @@ fns.sort()
 # keys to save
 keys_to_save = [
   'CUSTOM.date [local]', 'CUSTOM.updateTime [local]', 'OSD.flyTime [s]', # time variables
+  'RTK.aircraftLongitude', 'RTK.aircraftLatitude', 'RTK.aircraftEllipsoidalHeight [m]', 
+  'RTK.aircraftGeoidHeight [m]', 'RTK.aircraftHeightMax [m]', # RTK data
   'OSD.latitude', 'OSD.longitude',                             # drone hor position
   # height above ground?  altitude (above sealevel)?
   'OSD.height [m]', 'OSD.altitude [m]',                        # drone vert position
@@ -30,13 +32,12 @@ for i, x in enumerate(fns):
   df_temp =  pd.read_csv(
     filepath_or_buffer = os.path.join(PATH, x),
     sep                = ";",
-    skiprows           = 1,
+    #skiprows           = 1,
     on_bad_lines       = "skip",
     index_col          = False,
-    #usecols            = keys_to_save,
+    usecols            = keys_to_save,
     decimal            = ",",
   )
-  breakpoint()
   df_temp["datetime"] = pd.to_datetime(
     [
       "%s %s"%( x,y.replace(",",".").replace("p.m.", "PM").replace("a.m.", "AM")) for x,y in zip(

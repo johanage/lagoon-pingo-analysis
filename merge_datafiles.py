@@ -23,16 +23,20 @@ keepflight_idx = [int(x.values) for x in ds_flightrecords.flight_frec if x not i
 ds_flightrecords = ds_flightrecords.isel(flight_frec = keepflight_idx)
 
 # ---- Convert the lat-long to UTM ------
-nanDA = xr.full_like(ds_flightrecords["OSD.latitude"], np.nan)
-posmask = ~ds_flightrecords["OSD.latitude"].isnull()
+#nanDA = xr.full_like(ds_flightrecords["OSD.latitude"], np.nan)
+nanDA = xr.full_like(ds_flightrecords["RTK.aircraftLatitude"], np.nan)
+#posmask = ~ds_flightrecords["OSD.latitude"].isnull()
+posmask = ~ds_flightrecords["RTK.aircraftLatitude"].isnull()
 ds_flightrecords["UTM.easting"]     = nanDA.copy()
 ds_flightrecords["UTM.northing"]    = nanDA.copy()
 
 for i in range(ds_flightrecords.sizes["flight_frec"]):
   # compute the utm for flight i
   out_utm = utm.from_latlon(
-    ds_flightrecords["OSD.latitude"].isel(flight_frec=i).dropna(dim="tfs").values,
-    ds_flightrecords["OSD.longitude"].isel(flight_frec=i).dropna(dim="tfs").values,
+    #ds_flightrecords["OSD.latitude"].isel(flight_frec=i).dropna(dim="tfs").values,
+    ds_flightrecords["RTK.aircraftLatitude"].isel(flight_frec=i).dropna(dim="tfs").values,
+    #ds_flightrecords["OSD.longitude"].isel(flight_frec=i).dropna(dim="tfs").values,
+    ds_flightrecords["RTK.aircraftLongitude"].isel(flight_frec=i).dropna(dim="tfs").values,
   )
   # compute last index that is not nan-valued
   nonanidx = posmask.isel(flight_frec=i).sum(dim="tfs").values
@@ -217,6 +221,7 @@ offset_xcorrmax  = out_pitch[1]
 
 # ------------------ Correct Trisonica offset -----------------------------------
 # -> both tfs and timestamp
+breakpoint()
 ds_trisonica["tfs"] = ds_trisonica["tfs"] + offset_trisonica - offset_xcorrmax
 ds_trisonica["Time"] = (\
   ds_trisonica["Time"] \
@@ -489,7 +494,8 @@ for j,i in zip(idx_gasfinder, idx_fr_gasfinder):
    (ds_flightrecords["UTM.easting"][i], ds_gasfinder["UTM.easting_tripod"][j]),
    (ds_flightrecords["UTM.northing"][i], ds_gasfinder["UTM.northing_tripod"][j]),
    # NOTE assuming that the tripod height was at 1.5 m
-   (ds_flightrecords["OSD.height [m]"][i], 1.5)
+   #(ds_flightrecords["OSD.height [m]"][i], 1.5)
+   ( (ds_flightrecords["RTK.aircraftEllipsoidalHeight [m]"] - ds_flightrecords["RTK.aircraftGeoidHeight [m]"])[i], 1.5)
   )
 
 # Check for correllation between measured int. ch4 conc. with distance between retro and laser
@@ -576,7 +582,8 @@ for iflight in ds_merged.flight.values:
     c=ds_merged["CH4 (ppm)"].isel(flight = iflight)
   )
   plt.colorbar(scat, ax=axs[0])
-  ds_merged["OSD.height [m]"].isel(flight = iflight).plot(marker = "o", ax=axs[1]); plt.show()
+  #ds_merged["OSD.height [m]"].isel(flight = iflight).plot(marker = "o", ax=axs[1]); plt.show()
+  (ds_merged["RTK.aircraftEllipsoidalHeight [m]"] - ds_merged["RTK.aircraftGeoidHeight [m]"]).isel(flight = iflight).plot(marker = "o", ax=axs[1]); plt.show()
   fig.tight_layout()
 
 # save merged dataset
