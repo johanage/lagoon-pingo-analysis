@@ -5,6 +5,7 @@ from matplotlib import pyplot as plt
 import torch
 
 ds_merged = xr.open_dataset(os.path.join(config.DATAPATH, "svalbard_merged.nc") )
+breakpoint()
 # define reference position
 xref = ds_merged["UTM.easting"].isel(flight=11).dropna(dim="tfs").min().values - 50
 yref = ds_merged["UTM.northing"].isel(flight=11).dropna(dim="tfs").min().values - 50
