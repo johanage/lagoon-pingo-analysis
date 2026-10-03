@@ -20,7 +20,7 @@ from plot_tools import plot_scatter
 fpath = os.path.join(config.DATAPATH, "svalbard_merged.nc")
 
 # Open nc file
-ds = xr.open_dataset(fpath, engine="netcdf4")
+ds = xr.open_dataset(fpath, engine="netcdf4", decode_times=False)
 
 # Case study
 iflight = 11
@@ -32,7 +32,7 @@ y = ds_case["UTM.northing"]
 xref = x.min().astype(float) - 50
 yref = y.min().astype(float) - 50
 print(xref, yref)
-breakpoint()
+
 ds_case["x"] = x - xref
 ds_case["y"] = y - yref
 ds_case["ix"] = xr.zeros_like(x) + np.arange(x.size)
@@ -45,7 +45,7 @@ compute_sourcepos_from = "thermal+ndvi" # "ndvi"
 # Coldspot
 #thr_ndvi = 0.    # thermal coldspot
 #thr_thermal = 2. # thermal coldspot
-#prefix_save = "coldspot" # "hotspot"
+#prefix_save = "coldspot"
 
 # Hotspot
 thr_ndvi = -0.36 # thermal hotspot
@@ -169,8 +169,13 @@ if __name__ == "__main__":
   if compute_sourcepos_from == "thermal+ndvi": 
     mask_ndvi = ndvi_interp["NDVI-lagoon"].values < thr_ndvi
     plt.title("NDVI mask"); plt.imshow(mask_ndvi, interpolation="none", origin="lower"); plt.show()
-    #mask_thermal = thermal_interp["thermal_zarr_test"].values < thr_thermal
-    mask_thermal = thermal_interp["thermal_zarr_test"].values > thr_thermal
+    # conditional based on generating mask for cold or hot source locations
+    if prefix_save == "coldspot":
+      mask_thermal = thermal_interp["thermal_zarr_test"].values < thr_thermal
+    elif prefix_save == "hotspot":
+      mask_thermal = thermal_interp["thermal_zarr_test"].values > thr_thermal
+    else: 
+      raise ValueError("Typo in prefix_save variable")
     plt.title("Thermal mask"); plt.imshow(mask_thermal, interpolation="none", origin="lower"); plt.show()
     sourcemask = mask_ndvi & mask_thermal 
     plt.title("Source mask"); plt.imshow(sourcemask, interpolation="none", origin="lower"); plt.show()
