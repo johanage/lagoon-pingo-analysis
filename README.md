@@ -2,7 +2,7 @@
 Analysis and data processing of the Moskus lagoon pingo across the fjord from Longyearbyen - from field campaign Aug-Sept 2024. In development.
 
 # Data
-Flight records, wind and methane concentration measurements have been synchronized and merged into one netCDF file via |merge_datafiles.py|. Time-series converted to .pt-files (pytorch tensors) in |ds2tensor.py|.
+Flight records, wind and methane concentration measurements have been synchronized and merged into one netCDF file via `merge_datafiles.py`. Time-series converted to .pt-files (pytorch tensors) in `ds2tensor.py`.
 
 ## Flight records
 Flight records from DJI Matrice 300RTK.
