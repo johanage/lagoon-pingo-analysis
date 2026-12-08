@@ -13,6 +13,6 @@ plots/*
 *png
 *pycache*
 *.swp
-old
+old/*
 *.nc
 
